@@ -12,6 +12,18 @@ navbar:
     left: [intro, reference, articles, news]
     right: [search, github, lightswitch]
 
+articles:
+  - title: Getting started
+    navbar: ~
+    contents:
+      - composablerecurrences
+  - title: Vignettes
+    navbar: Vignettes
+    contents:
+      - modifiers-and-pipelines
+      - reporting-triangles
+      - realtime-smc
+
 reference:
   - title: Recurrences and modifiers
     desc: Discrete-time renewal equations, couplings, and step modifiers.

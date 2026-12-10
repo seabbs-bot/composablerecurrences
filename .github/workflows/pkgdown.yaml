@@ -17,7 +17,6 @@ jobs:
     runs-on: ubuntu-latest
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
-      COMPOSABLERECURRENCES_OFFLINE: "true"
     steps:
       - uses: actions/checkout@v4
 

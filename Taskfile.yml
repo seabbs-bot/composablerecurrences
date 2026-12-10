@@ -24,7 +24,7 @@ tasks:
   readme:
     desc: Render README.md from README.Rmd
     cmds:
-      - Rscript -e 'rmarkdown::render("README.Rmd", output_format = rmarkdown::github_document(html_preview = FALSE), quiet = TRUE)'
+      - Rscript -e 'rmarkdown::render("README.Rmd", quiet = TRUE)'
 
   check:
     desc: Run R CMD check --as-cran

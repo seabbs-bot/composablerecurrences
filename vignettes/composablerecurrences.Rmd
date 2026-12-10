@@ -1,10 +1,10 @@
 ---
-title: "Getting started with composablerecurrences"
+title: "Getting started: three towns, step by step"
 output:
   rmarkdown::html_vignette:
     toc: true
 vignette: >
-  %\VignetteIndexEntry{Getting started with composablerecurrences}
+  %\VignetteIndexEntry{Getting started: three towns, step by step}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
 ---
@@ -13,105 +13,196 @@ vignette: >
 knitr::opts_chunk$set(
   collapse = TRUE,
   comment = "#>",
+  fig.width = 6.8,
+  fig.height = 3.2,
   eval = composablerecurrences::cr_has_lib()
 )
 ```
 
-`composablerecurrences` provides discrete-time renewal equations, multi-strata mixing, susceptible depletion, delay convolutions, right-truncated reporting triangles, and real-time sequential Monte Carlo (SMC and SMC2) inference in R.
-All recurrence and convolution kernels execute in compiled C and trimmed Julia code through `libcomposablerecurrences`, which is bundled during package installation so no extra setup step is required.
+This guide builds the three-town outbreak model on the package home page one piece at a time:
+
+1. a renewal process in one town;
+2. a reporting delay and weekly aggregation;
+3. three towns coupled by gravity travel;
+4. susceptible depletion, an intervention, and state resumption.
+
+All recurrence and convolution operators execute in compiled C and trimmed Julia code via `libcomposablerecurrences`, which is bundled during installation.
 
 ```{r setup}
 library(composablerecurrences)
 ```
 
-## Multi-strata renewal equations and depletion
+## One town
 
-We can build an assortative two-location contact matrix, compute its initial Euler-Lotka growth profile, and simulate an outbreak with susceptible depletion.
+In a discrete-time renewal process, daily infections $I_t$ are a weighted sum of earlier infections scaled by the reproduction number $R_t$:
 
-```{r renewal}
-gi <- c(0.25, 0.5, 0.25)
-mix <- cr_mixing_matrix(2L, mixing = "assortative", epsilon = 0.12)
-seed <- cr_growth(
+$$
+I_t = R_t \sum_{l=1}^{L} g_l \, I_{t-l},
+$$
+
+where $g_l$ is the generation-interval weight on lag $l \ge 1$.
+Infections before day 1 form the `history` vector.
+`cr_growth()` solves the Euler-Lotka growth rate for an initial reproduction number and can generate an exponential seed history, or you can pass a fixed vector directly.
+
+```{r one-town, fig.alt = "Exponential growth of daily infections in a single town."}
+gi <- c(0.05, 0.20, 0.30, 0.25, 0.12, 0.08)
+n_days <- 75L
+one_seed <- rep(10, length(gi))
+
+cr_growth(gi = gi, r0 = 1.8)$rate
+one_town <- cr_recurrence_simple(
   gi = gi,
-  r0 = c(1.5, 1.15),
-  coupling = mix,
-  initial_infections = 40,
-  n_history = length(gi)
+  rt = rep(1.8, n_days),
+  history = one_seed
 )
 
-rt_path <- rbind(rep(1.5, 30), rep(1.15, 30))
+plot(
+  seq_len(n_days), one_town, type = "l", lwd = 2, col = "#1b6ca8",
+  xlab = "Day", ylab = "Infections"
+)
+```
+
+Infections grow exponentially at roughly 18% per day.
+
+## A reporting delay and weekly totals
+
+Observed reports $C_t$ represent a fraction $\rho$ of infections delayed across $L_w$ lags starting at lag 0:
+
+$$
+C_t = \rho \sum_{l=0}^{L_w - 1} w_l \, I_{t-l}.
+$$
+
+Passing the same `history` to `cr_convolve()` includes pre-day-1 infections in the early reports.
+`cr_window_sums()` aggregates daily reports into consecutive reporting windows such as weeks.
+
+```{r one-delay}
+delay <- c(0.00, 0.10, 0.25, 0.30, 0.20, 0.10, 0.05)
+one_reports <- cr_convolve(
+  one_town,
+  kernel = delay,
+  gain = 0.4,
+  history = one_seed
+)
+
+week_ends <- seq(7L, 70L, by = 7L)
+head(cr_window_sums(one_reports, ends = week_ends), 4)
+```
+
+## Three towns with spatial coupling
+
+Across $S = 3$ strata, a row-normalised coupling matrix $K$ mixes infectious pressure across towns before multiplying by $R_{t,i}$:
+
+$$
+I_{t,i} = R_{t,i} \sum_{j=1}^{3} K_{ij} \sum_{l=1}^{L} g_l \, I_{t-l,j},
+\qquad
+K_{ij} = 0.998 \, \delta_{ij} + 0.002 \, \frac{G_{ij}}{\sum_{m} G_{im}},
+$$
+
+with gravity weights $G_{ij} = N_j / d_{ij}^2$ for $i \neq j$ and $G_{ii} = 0$.
+For uniform off-diagonal or population-weighted mixing without distances, `cr_mixing_matrix()` constructs $K$ in one call.
+
+```{r coupled, fig.alt = "Log-scale daily infections across three coupled towns seeded only in Town A."}
+pop <- c(60000, 25000, 10000)
+dist <- matrix(c(0, 20, 45, 20, 0, 30, 45, 30, 0), nrow = 3)
+grav <- ifelse(row(dist) == col(dist), 0, rep(pop, each = 3) / dist^2)
+K <- 0.998 * diag(3) + 0.002 * grav / rowSums(grav)
+
+seed <- rbind(one_seed, rep(0, 6), rep(0, 6))
+coupled <- cr_recurrence_simple(
+  gi = gi,
+  rt = matrix(1.8, nrow = 3, ncol = n_days),
+  history = seed,
+  coupling = K
+)
+
+cols <- c("#1b6ca8", "#d95f02", "#2a9d8f")
+matplot(
+  seq_len(n_days), t(coupled), type = "l", lty = 1, lwd = 2, col = cols,
+  log = "y", xlab = "Day", ylab = "Infections (log scale)"
+)
+legend(
+  "topleft", c("Town A", "Town B", "Town C"),
+  col = cols, lwd = 2, bty = "n"
+)
+```
+
+Towns B and C are seeded by travel from Town A and then grow at the same rate.
+
+## Susceptible depletion and an intervention
+
+In a finite population $N_i$, hazard depletion draws infections from the remaining susceptible pool $S_{t-1,i}$:
+
+$$
+I_{t,i} = S_{t-1,i} \big(1 - e^{-v_{t,i} / N_i}\big),
+\qquad
+S_{t,i} = S_{t-1,i} \, e^{-v_{t,i} / N_i},
+$$
+
+where $v_{t,i}$ is pre-depletion demand.
+We combine per-town depletion with a linear drop in $R_{t,i}$ from 1.8 to 0.8 between days 50 and 56:
+
+```{r full-model, fig.alt = "Infections and remaining susceptible share across three towns under depletion and an intervention."}
+days <- seq_len(n_days)
+rt <- matrix(
+  1.8 - pmin(pmax((days - 50) / 6, 0), 1),
+  nrow = 3, ncol = n_days, byrow = TRUE
+)
+
 sim <- cr_recurrence_depletion(
   gi = gi,
-  rt = rt_path,
-  population = c(15000, 25000),
-  history = seed$history,
-  coupling = mix,
-  form = "hazard"
+  rt = rt,
+  population = pop,
+  history = seed,
+  coupling = K
 )
-sim$final_pool
+round(sim$final_pool / pop, 3)
+
+susceptible_share <- 1 - t(apply(sim$values, 1, cumsum)) / pop
+old_par <- par(mfrow = c(1, 2), mar = c(4, 3.8, 1.5, 0.8))
+matplot(
+  days, t(sim$values), type = "l", lty = 1, lwd = 2, col = cols,
+  xlab = "Day", ylab = "Daily infections"
+)
+abline(v = c(50, 56), lty = 3, col = "grey60")
+matplot(
+  days, t(susceptible_share), type = "l", lty = 1, lwd = 2, col = cols,
+  ylim = c(0, 1), xlab = "Day", ylab = "Susceptible share"
+)
+abline(v = c(50, 56), lty = 3, col = "grey60")
+legend(
+  "bottomleft", c("Town A", "Town B", "Town C"),
+  col = cols, lwd = 2, bty = "n"
+)
+par(old_par)
 ```
 
-## Reporting delays and right-truncated reporting triangles
+Town A peaks around day 36 from susceptible depletion before the intervention begins.
+Towns B and C peak at day 50 when the intervention reduces $R_{t,i}$.
 
-`cr_contributions()` maps primary infections to an onset-by-delay reporting triangle, cutting unreported cells after `stop` to zero.
-`cr_table_contributions()` applies the identical cut to an observed reporting triangle.
+## Pausing and resuming state
 
-```{r triangles}
-delay <- c(0.2, 0.4, 0.25, 0.15)
-full_triangle <- cr_contributions(
-  sim$values,
-  kernel = delay,
-  stop = 30L + length(delay) - 1L,
-  indexing = "primary"
+`cr_recurrence()` exposes the general modifier pipeline and can return a flat terminal `state` vector (`return_state = TRUE`).
+Passing that `state` to a later call continues the trajectory without replaying earlier history, which is how sequential filtering and scenario branching advance step by step.
+
+```{r state-resume}
+mod <- cr_mod_depletion(population = pop, form = "hazard")
+part1 <- cr_recurrence(
+  kernel = gi,
+  gain = rt[, 1:40],
+  history = seed,
+  coupling = K,
+  modifiers = list(mod),
+  return_state = TRUE
 )
-observed_at_day_30 <- cr_table_contributions(full_triangle, stop = 30L)
-dim(observed_at_day_30)
-```
-
-## Real-time `R_t` estimation and nowcasting with SMC and SMC2
-
-`cr_smc()` filters latent `R_t` across coupled strata directly from aggregated case counts or from a right-truncated reporting triangle, producing posterior predictive nowcasts for recent onset days.
-`cr_smc2()` adds an outer particle layer with particle marginal Metropolis-Hastings rejuvenation to infer innovation standard deviations, persistence, and overdispersion alongside the latent states.
-
-```{r smc}
-set.seed(12)
-obs_tri <- array(
-  rpois(length(observed_at_day_30), as.double(observed_at_day_30)),
-  dim = dim(observed_at_day_30)
+part2 <- cr_recurrence(
+  kernel = gi,
+  gain = rt,
+  state = part1$state,
+  coupling = K,
+  modifiers = list(mod),
+  start = 41L,
+  n_times = 35L
 )
-fit <- cr_smc(
-  observations = obs_tri,
-  gi = gi,
-  delay = delay,
-  obs_type = "triangle",
-  n_particles = 300L,
-  mixing = mix,
-  population = c(15000, 25000),
-  sigma_local = 0.06,
-  r0 = c(1.4, 1.1),
-  nowcast_draws = 80L
-)
-fit
-tail(as.data.frame(fit, variable = "nowcast"), 4)
-```
 
-When the innovation scale or persistence is unknown, `cr_smc2()` jointly estimates the static hyperparameters and latent trajectories.
-
-```{r smc2}
-fit2 <- cr_smc2(
-  observations = obs_tri,
-  gi = gi,
-  delay = delay,
-  obs_type = "triangle",
-  n_particles = 100L,
-  n_param_particles = 20L,
-  n_rejuvenate = 1L,
-  mixing = mix,
-  population = c(15000, 25000),
-  prior_lower = c(0.0, 0.01, 0.9, 0.0),
-  prior_upper = c(0.05, 0.2, 1.0, 0.0),
-  r0 = c(1.4, 1.1),
-  nowcast_draws = 40L
-)
-summary(fit2)$theta
+max(abs(cbind(part1$values, part2$values) - sim$values))
 ```

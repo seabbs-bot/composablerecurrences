@@ -38,7 +38,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: EpiAware/ComposableRecurrences.jl
-          ref: 99f06967a7e07f62c7beebde4f959588949cd1c3
+          ref: 99f069670966147db0111f89c710015669c2691a
           path: _cr_jl
 
       - uses: julia-actions/setup-julia@v2

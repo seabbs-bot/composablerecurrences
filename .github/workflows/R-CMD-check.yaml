@@ -14,16 +14,16 @@ jobs:
   R-CMD-check:
     runs-on: ${{ matrix.config.os }}
     name: ${{ matrix.config.os }} (${{ matrix.config.r }})
-    timeout-minutes: 45
+    timeout-minutes: 30
 
     strategy:
       fail-fast: false
       matrix:
         config:
-          - {os: macos-latest, r: 'release', with_clib: true}
-          - {os: windows-latest, r: 'release', with_clib: true}
-          - {os: ubuntu-latest, r: 'release', with_clib: true}
-          - {os: ubuntu-latest, r: 'oldrel-1', with_clib: false}
+          - {os: macos-latest, r: 'release', offline: false}
+          - {os: windows-latest, r: 'release', offline: false}
+          - {os: ubuntu-latest, r: 'release', offline: false}
+          - {os: ubuntu-latest, r: 'oldrel-1', offline: true}
 
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
@@ -33,68 +33,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Checkout ComposableRecurrences.jl C library source
-        if: matrix.config.with_clib
-        uses: actions/checkout@v4
-        with:
-          repository: EpiAware/ComposableRecurrences.jl
-          ref: 99f06967a7e07f62c7beebde4f959588949cd1c3
-          path: _cr_jl
-
-      - uses: julia-actions/setup-julia@v2
-        if: matrix.config.with_clib
-        with:
-          version: '1.12'
-
-      - uses: julia-actions/cache@v2
-        if: matrix.config.with_clib
-
-      - name: Build prebuilt libcomposablerecurrences bundle
-        if: matrix.config.with_clib
-        shell: bash
-        run: |
-          julia --project="$RUNNER_TEMP/juliac" -e 'using Pkg; Pkg.add(name = "JuliaC", version = "0.3")'
-          julia --project=_cr_jl/clib -e 'using Pkg; Pkg.instantiate()'
-          STAGE_DIR="$RUNNER_TEMP/crlib-stage"
-          BUNDLE_DIR="$RUNNER_TEMP/crlib-bundle"
-          mkdir -p "$STAGE_DIR" "$BUNDLE_DIR"
-          if [ "$RUNNER_OS" = "Windows" ]; then
-            STAGE="$(cygpath -m "$STAGE_DIR")"
-            BUNDLE="$(cygpath -m "$BUNDLE_DIR")"
-          else
-            STAGE="$STAGE_DIR"
-            BUNDLE="$BUNDLE_DIR"
-          fi
-          julia --project="$RUNNER_TEMP/juliac" \
-            -e '
-              using JuliaC
-              stage, bundle = ARGS[1], ARGS[2]
-              img = ImageRecipe(
-                  file = "_cr_jl/clib",
-                  output_type = "--output-lib",
-                  trim_mode = "safe",
-                  add_ccallables = true,
-                  jl_options = Dict("handle-signals" => "no"),
-                  verbose = false,
-              )
-              compile_products(img)
-              link = LinkRecipe(
-                  image_recipe = img,
-                  outname = joinpath(stage, "libcomposablerecurrences"),
-                  rpath = JuliaC.RPATH_BUNDLE,
-              )
-              link_products(link)
-              bundle_products(BundleRecipe(link_recipe = link, output_dir = bundle))
-            ' "$STAGE" "$BUNDLE"
-          rm -rf _cr_jl "$STAGE_DIR"
-          if [ "$RUNNER_OS" = "Windows" ]; then
-            echo "COMPOSABLERECURRENCES_BUNDLE=$(cygpath -w "$BUNDLE_DIR")" >> "$GITHUB_ENV"
-          else
-            echo "COMPOSABLERECURRENCES_BUNDLE=$BUNDLE_DIR" >> "$GITHUB_ENV"
-          fi
-
       - name: Configure offline CRAN check mode
-        if: ${{ !matrix.config.with_clib }}
+        if: matrix.config.offline
         shell: bash
         run: echo "COMPOSABLERECURRENCES_OFFLINE=true" >> "$GITHUB_ENV"
 
@@ -110,6 +50,18 @@ jobs:
         with:
           extra-packages: any::rcmdcheck, any::testthat
           needs: check
+
+      - name: Verify bundled runtime loads with no Julia installed
+        if: ${{ !matrix.config.offline }}
+        shell: Rscript {0}
+        run: |
+          pkg_lib <- tempfile("cr_check_lib_")
+          dir.create(pkg_lib)
+          on.exit(unlink(pkg_lib, recursive = TRUE), add = TRUE)
+          utils::install.packages(".", lib = pkg_lib, repos = NULL, type = "source")
+          .libPaths(c(pkg_lib, .libPaths()))
+          stopifnot(composablerecurrences::cr_has_lib())
+          stopifnot(identical(composablerecurrences::cr_abi_version(), 1L))
 
       - uses: r-lib/actions/check-r-package@v2
         with:
