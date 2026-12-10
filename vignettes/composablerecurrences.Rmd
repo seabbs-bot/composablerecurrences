@@ -1,0 +1,117 @@
+---
+title: "Getting started with composablerecurrences"
+output:
+  rmarkdown::html_vignette:
+    toc: true
+vignette: >
+  %\VignetteIndexEntry{Getting started with composablerecurrences}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>",
+  eval = composablerecurrences::cr_has_lib()
+)
+```
+
+`composablerecurrences` provides discrete-time renewal equations, multi-strata mixing, susceptible depletion, delay convolutions, right-truncated reporting triangles, and real-time sequential Monte Carlo (SMC and SMC2) inference in R.
+All recurrence and convolution kernels execute in compiled C and trimmed Julia code through `libcomposablerecurrences`, which is bundled during package installation so no extra setup step is required.
+
+```{r setup}
+library(composablerecurrences)
+```
+
+## Multi-strata renewal equations and depletion
+
+We can build an assortative two-location contact matrix, compute its initial Euler-Lotka growth profile, and simulate an outbreak with susceptible depletion.
+
+```{r renewal}
+gi <- c(0.25, 0.5, 0.25)
+mix <- cr_mixing_matrix(2L, mixing = "assortative", epsilon = 0.12)
+seed <- cr_growth(
+  gi = gi,
+  r0 = c(1.5, 1.15),
+  coupling = mix,
+  initial_infections = 40,
+  n_history = length(gi)
+)
+
+rt_path <- rbind(rep(1.5, 30), rep(1.15, 30))
+sim <- cr_recurrence_depletion(
+  gi = gi,
+  rt = rt_path,
+  population = c(15000, 25000),
+  history = seed$history,
+  coupling = mix,
+  form = "hazard"
+)
+sim$final_pool
+```
+
+## Reporting delays and right-truncated reporting triangles
+
+`cr_contributions()` maps primary infections to an onset-by-delay reporting triangle, cutting unreported cells after `stop` to zero.
+`cr_table_contributions()` applies the identical cut to an observed reporting triangle.
+
+```{r triangles}
+delay <- c(0.2, 0.4, 0.25, 0.15)
+full_triangle <- cr_contributions(
+  sim$values,
+  kernel = delay,
+  stop = 30L + length(delay) - 1L,
+  indexing = "primary"
+)
+observed_at_day_30 <- cr_table_contributions(full_triangle, stop = 30L)
+dim(observed_at_day_30)
+```
+
+## Real-time `R_t` estimation and nowcasting with SMC and SMC2
+
+`cr_smc()` filters latent `R_t` across coupled strata directly from aggregated case counts or from a right-truncated reporting triangle, producing posterior predictive nowcasts for recent onset days.
+`cr_smc2()` adds an outer particle layer with particle marginal Metropolis-Hastings rejuvenation to infer innovation standard deviations, persistence, and overdispersion alongside the latent states.
+
+```{r smc}
+set.seed(12)
+obs_tri <- array(
+  rpois(length(observed_at_day_30), as.double(observed_at_day_30)),
+  dim = dim(observed_at_day_30)
+)
+fit <- cr_smc(
+  observations = obs_tri,
+  gi = gi,
+  delay = delay,
+  obs_type = "triangle",
+  n_particles = 300L,
+  mixing = mix,
+  population = c(15000, 25000),
+  sigma_local = 0.06,
+  r0 = c(1.4, 1.1),
+  nowcast_draws = 80L
+)
+fit
+tail(as.data.frame(fit, variable = "nowcast"), 4)
+```
+
+When the innovation scale or persistence is unknown, `cr_smc2()` jointly estimates the static hyperparameters and latent trajectories.
+
+```{r smc2}
+fit2 <- cr_smc2(
+  observations = obs_tri,
+  gi = gi,
+  delay = delay,
+  obs_type = "triangle",
+  n_particles = 100L,
+  n_param_particles = 20L,
+  n_rejuvenate = 1L,
+  mixing = mix,
+  population = c(15000, 25000),
+  prior_lower = c(0.0, 0.01, 0.9, 0.0),
+  prior_upper = c(0.05, 0.2, 1.0, 0.0),
+  r0 = c(1.4, 1.1),
+  nowcast_draws = 40L
+)
+summary(fit2)$theta
+```

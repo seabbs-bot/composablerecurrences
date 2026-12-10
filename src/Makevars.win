@@ -1,0 +1,4 @@
+PKG_CPPFLAGS = -I.
+
+all: $(SHLIB)
+	"$(R_HOME)/bin$(R_ARCH_BIN)/Rscript.exe" --vanilla ../tools/configure.R ..

@@ -1,0 +1,42 @@
+Package: composablerecurrences
+Title: Composable Recurrences, Reporting Triangles, and Real-Time SMC2
+Version: 0.0.0.1000
+Authors@R: c(
+    person(
+      given = "Sam",
+      family = "Abbott",
+      role = c("aut", "cre", "cph"),
+      email = "contact@samabbott.co.uk",
+      comment = c(ORCID = "0000-0001-8057-8037")
+    )
+  )
+Description: Discrete-time renewal equations, susceptible depletion,
+    multi-strata mixing, delay convolutions, right-truncated reporting
+    triangles, and sequential Monte Carlo (SMC and SMC2) real-time inference
+    backed by the 'ComposableRecurrences.jl' C shared library.
+License: MIT + file LICENSE
+URL: https://github.com/seabbs-bot/composablerecurrences
+BugReports: https://github.com/seabbs-bot/composablerecurrences/issues
+Depends:
+    R (>= 4.1.0)
+Imports:
+    checkmate,
+    cli,
+    methods,
+    rlang,
+    stats,
+    utils
+Suggests:
+    knitr,
+    Matrix,
+    rmarkdown,
+    spelling,
+    testthat (>= 3.1.9)
+VignetteBuilder: knitr
+Config/Needs/website: r-lib/pkgdown, epinowcast/enwtheme
+Config/testthat/edition: 3
+Encoding: UTF-8
+Language: en-GB
+NeedsCompilation: yes
+Roxygen: list(markdown = TRUE)
+Config/roxygen2/version: 8.1.0
