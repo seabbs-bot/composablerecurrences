@@ -290,7 +290,9 @@ knitr::include_graphics("../man/figures/realtime-smc2.gif")
 
 ## Estimating innovation scales and dispersion with SMC2
 
-When the innovation scales or persistence $\theta = (\sigma_{\text{global}}, \sigma_{\text{local}}, \phi, \text{dispersion})$ are unknown, `cr_smc2()` runs an outer particle filter over $\theta$ with particle marginal Metropolis-Hastings rejuvenation moves alongside the inner state particles:
+When the innovation scales or persistence $\theta = (\sigma_{\text{global}}, \sigma_{\text{local}}, \phi, \text{dispersion})$ are unknown, `cr_smc2()` runs an outer particle filter over $\theta$ with particle marginal Metropolis-Hastings rejuvenation moves alongside the inner state particles.
+Following Chopin, Jacob, and Papaspiliopoulos (2013), the filter monitors rejuvenation acceptance at each sweep.
+When acceptance falls below `min_accept_rate` (default `0.2`), the inner particle count doubles up to `max_particles` (default `4L * n_particles`) using an exchange reweighting step before extra rejuvenation sweeps.
 
 ```{r fit-smc2-run}
 p_lo <- c(0.00, 0.02, 0.90, 0.0)
@@ -301,6 +303,8 @@ fit2 <- cr_smc2(
   delay = delay,
   obs_type = "triangle",
   n_particles = 120L,
+  max_particles = 240L,
+  min_accept_rate = 0.2,
   n_param_particles = 24L,
   n_rejuvenate = 1L,
   prior_lower = p_lo,

@@ -178,3 +178,62 @@ test_that("cr_smc2 infers hyperparameter posterior and S3 summaries work", {
   expect_lt(sigma_local_mean, 0.16)
   expect_output(print(fit2), "cr_smc2_fit")
 })
+
+test_that("cr_smc2 expands inner particles on low acceptance", {
+  skip_if_no_cr_lib()
+  set.seed(404)
+
+  gi <- c(0.3, 0.5, 0.2)
+  delay <- c(0.5, 0.3, 0.2)
+  t_len <- 18L
+  hist0 <- c(25, 28, 30)
+  inf <- cr_recurrence_simple(gi, rt = rep(1.2, t_len), history = hist0)
+  obs <- stats::rpois(t_len, cr_convolve(inf, delay))
+
+  fit_fixed <- cr_smc2(
+    observations = obs,
+    gi = gi,
+    delay = delay,
+    n_particles = 40L,
+    max_particles = 40L,
+    n_param_particles = 12L,
+    n_rejuvenate = 2L,
+    r0 = 1.2,
+    history = hist0,
+    nowcast_draws = 0L
+  )
+  expect_identical(fit_fixed$initial_n_particles, 40L)
+  expect_identical(fit_fixed$n_particles, 40L)
+  expect_identical(fit_fixed$n_expansions, 0L)
+  expect_identical(dim(fit_fixed$rt_draws)[3L], 40L)
+
+  # High min_accept_rate forces inner-particle expansion during PMMH sweeps
+  fit_exp <- cr_smc2(
+    observations = obs,
+    gi = gi,
+    delay = delay,
+    n_particles = 40L,
+    max_particles = 80L,
+    min_accept_rate = 0.99,
+    n_param_particles = 16L,
+    n_rejuvenate = 2L,
+    prior_lower = c(0.01, 0.01, 0.90, 0.0),
+    prior_upper = c(0.15, 0.20, 1.00, 0.0),
+    r0 = 1.2,
+    history = hist0,
+    nowcast_draws = 20L
+  )
+  expect_s3_class(fit_exp, "cr_smc2_fit")
+  expect_identical(fit_exp$initial_n_particles, 40L)
+  expect_gte(fit_exp$n_expansions, 1L)
+  expect_identical(fit_exp$n_particles, 80L)
+  expect_identical(dim(fit_exp$rt_draws)[3L], 80L)
+  expect_identical(dim(fit_exp$final_log_rt)[2L], 80L)
+  expect_true(is.finite(fit_exp$log_evidence))
+  expect_true(is.finite(fit_exp$outer_ess))
+
+  # Sequential cr_update inherits the expanded particle count cleanly
+  upd <- cr_update(fit_exp, c(obs[17:18]))
+  expect_identical(upd$n_particles, 80L)
+  expect_identical(dim(upd$rt_draws)[3L], 80L)
+})
