@@ -102,7 +102,8 @@ cr_mixing_matrix <- function(
 #' @param r0 Initial reproduction number (scalar or length-`S` vector).
 #' @param init_sd Initial `log R_{k,0}` prior SD (`0.25` by default).
 #' @param dispersion Observation overdispersion (`0` for Poisson, `> 0` for
-#'   Negative Binomial size parameter `phi`).
+#'   Negative Binomial size parameter `phi`; `10.0` Negative Binomial by
+#'   default).
 #' @param ascertainment Scalar or length-`S` reporting probability in `(0, 1]`.
 #' @param history Optional pre-start infection seed (`S x H` matrix or vector).
 #'   When `NULL`, an exponential seed is computed via [cr_growth()] from initial
@@ -141,7 +142,7 @@ cr_smc <- function(
   phi = 1.0,
   r0 = 1.0,
   init_sd = 0.25,
-  dispersion = 0.0,
+  dispersion = 10.0,
   ascertainment = 1.0,
   history = NULL,
   imports = NULL,
@@ -243,8 +244,11 @@ cr_smc <- function(
 #'   resampling (`2L` by default).
 #' @param prior_lower Named or length-4 numeric vector giving uniform prior
 #'   lower bounds for `(sigma_global, sigma_local, phi, dispersion)`.
+#'   Defaults to `c(0.0, 0.01, 0.85, 2.0)` for Negative Binomial counts; set
+#'   the fourth entry of both bounds to `0.0` for Poisson.
 #' @param prior_upper Named or length-4 numeric vector giving uniform prior
 #'   upper bounds for `(sigma_global, sigma_local, phi, dispersion)`.
+#'   Defaults to `c(0.15, 0.25, 1.0, 50.0)`.
 #' @param proposal_sd Optional length-4 numeric vector of random-walk MH
 #'   proposal SDs (defaults to `0.18 * (prior_upper - prior_lower)`).
 #'
@@ -281,8 +285,8 @@ cr_smc2 <- function(
   min_accept_rate = 0.2,
   n_param_particles = 48L,
   n_rejuvenate = 2L,
-  prior_lower = c(0.0, 0.01, 0.85, 0.0),
-  prior_upper = c(0.15, 0.25, 1.0, 0.0),
+  prior_lower = c(0.0, 0.01, 0.85, 2.0),
+  prior_upper = c(0.15, 0.25, 1.0, 50.0),
   proposal_sd = NULL,
   mixing = "independent",
   epsilon = 0.1,

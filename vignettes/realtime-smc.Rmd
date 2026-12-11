@@ -36,7 +36,8 @@ knitr::knit_hooks$set(source = function(x, options) {
 })
 ```
 
-`composablerecurrences` pairs its batched C particle stepper (`cr_step_particles()`) with a native C sequential Monte Carlo engine (`cr_smc()`, `cr_update()`, and `cr_smc2()`) for coupled multi-strata $R_{k,t}$ estimation and right-truncated reporting-triangle nowcasting.
+`composablerecurrences` includes a built-in C sequential Monte Carlo taster (`cr_smc()`, `cr_update()`, and `cr_smc2()`) layered on its batched particle stepper (`cr_step_particles()`) for coupled multi-strata $R_{k,t}$ estimation and right-truncated reporting-triangle nowcasting.
+Whereas full stand-alone SMC2 tooling belongs in a dedicated inference package, this taster demonstrates fast online filtering and adaptive hyperparameter estimation directly inside `composablerecurrences`.
 
 ```{r setup, message = FALSE}
 library(composablerecurrences)
@@ -55,7 +56,7 @@ $$
 
 with $\eta_t \sim \mathcal{N}(0, \sigma_{\text{global}}^2)$ and $\varepsilon_{k,t} \sim \mathcal{N}(0, \sigma_{\text{local}}^2)$.
 Observations can be aggregated daily case counts (`obs_type = "cases"`, with `NA` allowed on missing or forecast days) or a right-truncated onset-by-delay reporting triangle (`obs_type = "triangle"`).
-Both observation modes support a Poisson (`dispersion = 0`) or Negative Binomial (`dispersion > 0`) likelihood.
+Both observation modes default to a Negative Binomial likelihood (`dispersion = 10` in `cr_smc()`, and estimated on `[2, 50]` in `cr_smc2()`), with `dispersion = 0` selecting Poisson.
 
 Let us simulate a 28-day outbreak across two coupled locations observed via a right-truncated 5-lag reporting triangle on day 28.
 
@@ -84,7 +85,7 @@ tri_eventual <- cr_contributions(
   sim$values, kernel = delay, stop = 32L, indexing = "primary"
 )
 obs_full <- array(
-  rpois(length(tri_eventual), as.double(tri_eventual)),
+  rnbinom(length(tri_eventual), mu = as.double(tri_eventual), size = 15),
   dim = dim(tri_eventual)
 )
 obs_day28 <- cr_table_contributions(obs_full, stop = 28L)
@@ -280,11 +281,11 @@ ggplot() +
   theme(legend.position = "top", panel.grid.minor = element_blank())
 ```
 
-### Animated real-time SMC2 updating
+### Animated real-time Negative Binomial nowcasting
 
-You can pair `cr_smc2()` for initial parameter learning with repeated `cr_update()` calls as daily reporting batches arrive:
+Evaluating `cr_smc2()` across arriving reporting horizons jointly recovers overdispersion, latent $R_t$, and right-truncated case nowcasts from daily reporting triangles (`data-raw/make-realtime-gif.R`):
 
-```{r realtime-gif, echo = FALSE, eval = file.exists("../man/figures/realtime-smc2.gif"), fig.alt = "Animated sequence of real-time SMC2 updates and 3-day forecasts across assessment days."}
+```{r realtime-gif, echo = FALSE, eval = file.exists("../man/figures/realtime-smc2.gif"), fig.alt = "Animated sequence of real-time Negative Binomial SMC2 nowcasts and Rt estimates across reporting horizons."}
 knitr::include_graphics("../man/figures/realtime-smc2.gif")
 ```
 
@@ -295,8 +296,8 @@ Following Chopin, Jacob, and Papaspiliopoulos (2013), the filter monitors rejuve
 When acceptance falls below `min_accept_rate` (default `0.2`), the inner particle count doubles up to `max_particles` (default `4L * n_particles`) using an exchange reweighting step before extra rejuvenation sweeps.
 
 ```{r fit-smc2-run}
-p_lo <- c(0.00, 0.02, 0.90, 0.0)
-p_hi <- c(0.08, 0.18, 1.00, 0.0)
+p_lo <- c(0.00, 0.02, 0.90, 2.0)
+p_hi <- c(0.08, 0.18, 1.00, 50.0)
 fit2 <- cr_smc2(
   observations = obs_day28,
   gi = gi,
@@ -317,9 +318,9 @@ fit2 <- cr_smc2(
 )
 ```
 
-```{r fit-smc2, details = "Click to expand for plot code", fig.height = 5.0, fig.alt = "Posterior SMC2 distributions for sigma_global, sigma_local, phi, and Location 1 Rt."}
-p_names <- c("sigma[global]", "sigma[local]", "phi")
-theta_df <- lapply(1:3, function(k) {
+```{r fit-smc2, details = "Click to expand for plot code", fig.height = 5.0, fig.alt = "Posterior SMC2 distributions for sigma_global, sigma_local, phi, dispersion, and Location 1 Rt."}
+p_names <- c("sigma[global]", "sigma[local]", "phi", "dispersion")
+theta_df <- lapply(1:4, function(k) {
   return(data.frame(
     parameter = factor(p_names[k], levels = p_names),
     value = fit2$theta_draws[k, ],
@@ -355,7 +356,7 @@ p_theta <- ggplot(theta_df, aes(x = value)) +
     data = theta_sum, aes(xintercept = q95),
     colour = "#d95f02", linetype = "dotted", linewidth = 0.8
   ) +
-  facet_wrap(~parameter, scales = "free", labeller = label_parsed) +
+  facet_wrap(~parameter, nrow = 1L, scales = "free", labeller = label_parsed) +
   labs(title = "Posterior hyperparameters", x = NULL, y = "Density") +
   theme_minimal(base_size = 10) +
   theme(panel.grid.minor = element_blank())
