@@ -61,23 +61,33 @@ tri_full <- cr_contributions(
   infections, kernel = delay, gain = 0.8, stop = 18L, indexing = "primary"
 )
 
-round(tri_trunc[, 10:14], 1)
-
 # Secondary indexing decomposes daily reports by lag
 sec <- cr_contributions(
   infections, kernel = delay, gain = 0.8, stop = 14L, indexing = "secondary"
 )
-max(abs(colSums(sec) - cr_convolve(infections, kernel = delay, gain = 0.8)))
+conv_daily <- cr_convolve(infections, kernel = delay, gain = 0.8)
+stopifnot(max(abs(colSums(sec) - conv_daily)) < 1e-10)
 ```
 
-Notice the lower-right triangle of zeros in `tri_trunc[, 10:14]` where $s + l > 14$.
-Comparing column sums of `tri_trunc` and `tri_full` shows the right-truncation gap on recent onset days:
+In the reporting-triangle heatmap on day 14, cells in the lower-right corner ($s + l > 14$) are structurally zero because those reports have not yet arrived.
+Comparing column sums of `tri_trunc` and `tri_full` shows the resulting right-truncation gap on recent onset days:
 
-```{r truncation-plot, fig.alt = "Eventual versus right-truncated onset counts at day 14."}
+```{r truncation-plot, fig.alt = "Day-14 reporting-triangle heatmap and eventual versus truncated onset totals."}
 days <- seq_along(infections)
+lags <- seq_len(nrow(tri_trunc)) - 1L
+old_par <- par(mfrow = c(1, 2), mar = c(4, 3.8, 1.8, 0.8))
+image(
+  x = days, y = lags, z = t(tri_trunc),
+  col = hcl.colors(24, "YlGnBu", rev = TRUE),
+  xlab = "Onset day", ylab = "Reporting lag (days)",
+  main = "Day-14 triangle"
+)
+abline(a = 14.5, b = -1, lty = 2, lwd = 1.5, col = "#d95f02")
+
 plot(
   days, colSums(tri_full), type = "b", pch = 16, lwd = 2, col = "#1b6ca8",
-  xlab = "Onset day", ylab = "Reported cases by onset day"
+  xlab = "Onset day", ylab = "Reported cases by onset day",
+  main = "Truncation by onset day"
 )
 lines(
   days, colSums(tri_trunc), type = "b", pch = 1, lwd = 2, lty = 2,
@@ -86,8 +96,9 @@ lines(
 legend(
   "topleft", c("Eventual total", "Observed by day 14"),
   col = c("#1b6ca8", "#d95f02"), lty = c(1, 2), pch = c(16, 1),
-  lwd = 2, bty = "n"
+  lwd = 2, bty = "n", cex = 0.85
 )
+par(old_par)
 ```
 
 ## Cutting observed reporting triangles to an assessment date
@@ -95,14 +106,29 @@ legend(
 In retrospective evaluation, you often hold a complete observed reporting triangle and want to replay how it looked on an earlier day $T_0$.
 `cr_table_contributions(table, stop = T_0)` zeroes cells with $s + l > T_0$ using the exact same cut and dimensions as `cr_contributions(..., indexing = "primary")`.
 
-```{r table-cut}
+```{r table-cut, fig.alt = "Simulated eventual onset counts compared with an observed cut on day 12."}
 set.seed(11)
 obs_full <- matrix(
   rpois(length(tri_full), as.double(tri_full)),
   nrow = nrow(tri_full), ncol = ncol(tri_full)
 )
 obs_day12 <- cr_table_contributions(obs_full, stop = 12L)
-obs_day12[, 9:12]
+
+plot(
+  days, colSums(obs_full), type = "b", pch = 16, lwd = 2, col = "#1b6ca8",
+  xlab = "Onset day", ylab = "Observed cases by onset",
+  main = "Replaying reporting status at day 12"
+)
+lines(
+  seq_len(ncol(obs_day12)), colSums(obs_day12),
+  type = "b", pch = 1, lwd = 2, lty = 2, col = "#d95f02"
+)
+abline(v = 12, lty = 3, col = "grey55")
+legend(
+  "topleft", c("Complete sample", "Cut at day 12"),
+  col = c("#1b6ca8", "#d95f02"), lty = c(1, 2), pch = c(16, 1),
+  lwd = 2, bty = "n", cex = 0.85
+)
 ```
 
 ## Cohort-varying delay distributions
@@ -110,7 +136,7 @@ obs_day12[, 9:12]
 Reporting delays often shorten over an outbreak as testing capacity expands.
 `cr_kernel(..., time_varying = TRUE, indexing = "primary")` attaches a distinct lag PMF to each onset cohort $s$ (an $L_w \times T$ matrix):
 
-```{r cohort-delay}
+```{r cohort-delay, fig.alt = "Early slow versus late fast delay distributions and day-14 onset totals under cohort-varying versus constant delays."}
 # Delay shifts from slower to faster across the 14 onset days
 w_slow <- c(0.05, 0.15, 0.30, 0.30, 0.20)
 w_fast <- c(0.25, 0.40, 0.20, 0.10, 0.05)
@@ -119,9 +145,37 @@ w_mat <- outer(w_slow, 1 - mix_seq) + outer(w_fast, mix_seq)
 
 k_cohort <- cr_kernel(w_mat, time_varying = TRUE, indexing = "primary")
 tri_cohort <- cr_contributions(
-  infections, kernel = k_cohort, stop = 14L, indexing = "primary"
+  infections, kernel = k_cohort, gain = 0.8, stop = 14L, indexing = "primary"
 )
-round(tri_cohort[, 11:14], 1)
+
+old_par <- par(mfrow = c(1, 2), mar = c(4, 3.8, 1.8, 0.8))
+plot(
+  lags, w_slow, type = "b", pch = 1, lwd = 2, lty = 2, col = "#d95f02",
+  ylim = c(0, 0.45), xlab = "Reporting lag (days)", ylab = "Probability",
+  main = "Cohort delay shift"
+)
+lines(lags, w_fast, type = "b", pch = 16, lwd = 2, col = "#2a9d8f")
+legend(
+  "topright", c("Day 1 (slow)", "Day 14 (fast)"),
+  col = c("#d95f02", "#2a9d8f"), lty = c(2, 1), pch = c(1, 16),
+  lwd = 2, bty = "n", cex = 0.85
+)
+
+plot(
+  days, colSums(tri_cohort), type = "b", pch = 16, lwd = 2, col = "#2a9d8f",
+  xlab = "Onset day", ylab = "Cases observed by day 14",
+  main = "Day-14 onset totals"
+)
+lines(
+  days, colSums(tri_trunc), type = "b", pch = 1, lwd = 2, lty = 2,
+  col = "#1b6ca8"
+)
+legend(
+  "topleft", c("Cohort-varying", "Constant delay"),
+  col = c("#2a9d8f", "#1b6ca8"), lty = c(1, 2), pch = c(16, 1),
+  lwd = 2, bty = "n", cex = 0.85
+)
+par(old_par)
 ```
 
 ## Forward-reading transposed convolutions
@@ -135,9 +189,21 @@ $$
 which maps future-indexed weights or score terms back onto primary onset times.
 For any equal-length vectors $a$ and $b$, $\langle a, K b \rangle = \langle K^\top a, b \rangle$:
 
-```{r transpose-identity}
+```{r transpose-identity, fig.alt = "Forward convolved report profile and backward-reading adjoint weights mapped onto onset days."}
 a <- seq(1, 14)
-lhs <- sum(a * cr_convolve(infections, kernel = delay))
-rhs <- sum(cr_convolve(a, kernel = delay, transpose = TRUE) * infections)
-c(lhs = lhs, rhs = rhs, diff = abs(lhs - rhs))
+fwd <- cr_convolve(infections, kernel = delay)
+adj <- cr_convolve(a, kernel = delay, transpose = TRUE)
+stopifnot(abs(sum(a * fwd) - sum(adj * infections)) < 1e-10)
+
+plot(
+  days, adj, type = "b", pch = 16, lwd = 2, col = "#1b6ca8",
+  ylim = c(0, max(a, adj)), xlab = "Day", ylab = "Weight",
+  main = "Adjoint maps report-day weights back to onset"
+)
+lines(days, a, lwd = 2, lty = 2, col = "grey45")
+legend(
+  "topleft", c("Report-day weight a_t", "Adjoint K^T a by onset"),
+  col = c("grey45", "#1b6ca8"), lty = c(2, 1), pch = c(NA, 16),
+  lwd = 2, bty = "n", cex = 0.85
+)
 ```

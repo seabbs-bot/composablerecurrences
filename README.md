@@ -6,7 +6,13 @@
 <!-- badges: start -->
 
 [![Lifecycle: experimental](https://img.shields.io/badge/lifecycle-experimental-orange.svg)](https://lifecycle.r-lib.org/articles/stages.html#experimental)
-[![R-CMD-check](https://github.com/seabbs-bot/composablerecurrences/actions/workflows/R-CMD-check.yaml/badge.svg)](https://github.com/seabbs-bot/composablerecurrences/actions/workflows/R-CMD-check.yaml)
+[![R-CMD-check](https://github.com/seabbs-bot/composablerecurrences/actions/workflows/R-CMD-check.yaml/badge.svg?branch=main)](https://github.com/seabbs-bot/composablerecurrences/actions/workflows/R-CMD-check.yaml)
+[![Codecov test coverage](https://codecov.io/gh/seabbs-bot/composablerecurrences/branch/main/graph/badge.svg)](https://app.codecov.io/gh/seabbs-bot/composablerecurrences)
+[![pkgdown](https://github.com/seabbs-bot/composablerecurrences/actions/workflows/pkgdown.yaml/badge.svg?branch=main)](https://seabbs-bot.github.io/composablerecurrences/)
+</br>
+[![Universe](https://seabbs-bot.r-universe.dev/badges/composablerecurrences)](https://seabbs-bot.r-universe.dev/composablerecurrences)
+[![MIT license](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/seabbs-bot/composablerecurrences/blob/main/LICENSE.md)
+[![GitHub contributors](https://img.shields.io/github/contributors/seabbs-bot/composablerecurrences)](https://github.com/seabbs-bot/composablerecurrences/graphs/contributors)
 <!-- badges: end -->
 
 Composable recurrences, reporting triangles, and real-time sequential Monte Carlo inference in R.
@@ -101,18 +107,19 @@ Given right-truncated reporting-triangle observations up to an assessment day, `
 
 ``` r
 set.seed(42)
-exp_tri <- cr_contributions(
+exp_full <- cr_contributions(
   sim$values[, 1:40],
   kernel = delay,
   gain = 0.4,
   history = seed,
-  stop = 40L,
+  stop = 46L,
   indexing = "primary"
 )
-obs_tri <- array(
-  rpois(length(exp_tri), as.double(exp_tri)),
-  dim = dim(exp_tri)
+obs_full <- array(
+  rpois(length(exp_full), as.double(exp_full)),
+  dim = dim(exp_full)
 )
+obs_tri <- cr_table_contributions(obs_full, stop = 40L)
 
 fit <- cr_smc(
   observations = obs_tri,
@@ -128,9 +135,53 @@ fit <- cr_smc(
   history = seed,
   nowcast_draws = 80L
 )
-fit
-#> <cr_smc_fit> 3 strata x 40 time steps (reporting triangle, 300 particles)
-#>   Marginal log-likelihood: -998.67 | Min/median ESS: 2.0 / 110.5
+
+d40 <- 1:40
+rt_a <- subset(as.data.frame(fit, variable = "rt"), stratum == 1)
+nc_a <- subset(as.data.frame(fit, variable = "nowcast"), stratum == 1)
+obs_a <- colSums(obs_tri[1, , ])
+ev_a <- colSums(exp_full[1, , ])
+
+old_par <- par(mfrow = c(1, 2), mar = c(3.8, 3.8, 2.0, 0.8))
+plot(
+  d40, rt_a$q50, type = "l", lwd = 2, col = cols[1],
+  ylim = c(0.8, 2.2), xlab = "Day", ylab = expression(R[t]),
+  main = "Town A: filtered R_t"
+)
+polygon(
+  c(d40, rev(d40)), c(rt_a$q5, rev(rt_a$q95)),
+  col = adjustcolor(cols[1], alpha.f = 0.2), border = NA
+)
+lines(d40, rt[1, d40], lwd = 2, lty = 2, col = cols[2])
+legend(
+  "bottomleft", c("Posterior (90% CrI)", "True R_t"),
+  col = cols[1:2], lty = c(1, 2), lwd = 2, bty = "n", cex = 0.85
+)
+
+plot(
+  d40, nc_a$q50, type = "l", lwd = 2, col = cols[1],
+  ylim = c(0, max(nc_a$q95, ev_a) * 1.05),
+  xlab = "Onset day", ylab = "Cases by onset",
+  main = "Town A: day-40 nowcast"
+)
+polygon(
+  c(d40, rev(d40)), c(nc_a$q5, rev(nc_a$q95)),
+  col = adjustcolor(cols[1], alpha.f = 0.2), border = NA
+)
+lines(d40, ev_a, lwd = 2, col = cols[3])
+points(d40, obs_a, pch = 1, cex = 0.75, col = cols[2])
+legend(
+  "topleft", c("Nowcast (90% CrI)", "Expected", "Truncated"),
+  col = c(cols[1], cols[3], cols[2]),
+  lty = c(1, 1, NA), pch = c(NA, NA, 1), lwd = c(2, 2, NA),
+  bty = "n", cex = 0.85
+)
+```
+
+<img src="man/figures/README-smc-preview-1.png" alt="Posterior Town A reproduction number and right-truncated nowcast at day 40." width="100%" />
+
+``` r
+par(old_par)
 ```
 
 ## Where to learn more

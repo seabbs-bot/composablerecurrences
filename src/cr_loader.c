@@ -13,11 +13,59 @@ typedef void *cr_dl_t;
 static cr_dl_t g_handle = NULL;
 static cr_api_table_t g_api = {0};
 
-static void *cr_sym(cr_dl_t h, const char *name) {
 #ifdef _WIN32
-  void *p = (void *)GetProcAddress(h, name);
+static void cr_win_preload_dir(const wchar_t *wdir, int dir_len) {
+  static const wchar_t *const dlls[] = {
+      L"libwinpthread-1.dll",
+      L"libgcc_s_seh-1.dll",
+      L"libquadmath-0.dll",
+      L"libgfortran-5.dll",
+      L"libstdc++-6.dll",
+      L"libopenlibm.dll",
+      L"libpcre2-8.dll",
+      L"libopenblas64_.dll",
+      NULL
+  };
+  wchar_t *buf = (wchar_t *)R_alloc((size_t)dir_len + 64, sizeof(wchar_t));
+  memcpy(buf, wdir, (size_t)dir_len * sizeof(wchar_t));
+  buf[dir_len] = L'\\';
+  for (int i = 0; dlls[i] != NULL; ++i) {
+    size_t n = wcslen(dlls[i]);
+    if (n < 60) {
+      memcpy(buf + dir_len + 1, dlls[i], (n + 1) * sizeof(wchar_t));
+      (void)LoadLibraryExW(buf, NULL, LOAD_WITH_ALTERED_SEARCH_PATH);
+    }
+  }
+}
+
+static void cr_win_restore_path(
+    int env_saved, const wchar_t *old_path, int had_path
+) {
+  if (!env_saved) {
+    return;
+  }
+  SetDllDirectoryW(NULL);
+  SetEnvironmentVariableW(L"PATH", had_path ? old_path : NULL);
+}
+
+static void cr_close_lib(cr_dl_t h) {
+  FreeLibrary(h);
+}
 #else
-  void *p = dlsym(h, name);
+static void cr_close_lib(cr_dl_t h) {
+  dlclose(h);
+}
+#endif
+
+static void *cr_sym_ptr(cr_dl_t h, const char *name) {
+  void *p = NULL;
+#ifdef _WIN32
+  FARPROC fp = GetProcAddress(h, name);
+  if (fp != NULL) {
+    memcpy(&p, &fp, sizeof(p));
+  }
+#else
+  p = dlsym(h, name);
 #endif
   if (p == NULL) {
     Rf_error("libcomposablerecurrences is missing symbol '%s'", name);
@@ -27,7 +75,7 @@ static void *cr_sym(cr_dl_t h, const char *name) {
 
 #define CR_LOAD_SYM(dst, h, name)        \
   do {                                   \
-    void *p_ = cr_sym((h), (name));      \
+    void *p_ = cr_sym_ptr((h), (name));  \
     memcpy(&(dst), &p_, sizeof((dst)));  \
   } while (0)
 
@@ -56,33 +104,41 @@ SEXP c_cr_load_lib(SEXP s_path) {
       last_sep = i;
     }
   }
+  wchar_t *old_path = NULL;
+  int had_path = 0;
+  int env_saved = 0;
   if (last_sep > 0) {
     wchar_t *wdir = (wchar_t *)R_alloc((size_t)(last_sep + 1), sizeof(wchar_t));
     memcpy(wdir, wpath, (size_t)last_sep * sizeof(wchar_t));
     wdir[last_sep] = L'\0';
-    AddDllDirectory(wdir);
+    SetDllDirectoryW(wdir);
+    env_saved = 1;
     DWORD plen = GetEnvironmentVariableW(L"PATH", NULL, 0);
-    size_t add_len = (size_t)last_sep;
-    size_t total = (size_t)plen + add_len + 2;
-    wchar_t *new_path = (wchar_t *)R_alloc(total, sizeof(wchar_t));
     if (plen > 0) {
-      DWORD got = GetEnvironmentVariableW(L"PATH", new_path, plen);
-      if (got > 0 && wcsstr(new_path, wdir) == NULL) {
-        new_path[got] = L';';
-        memcpy(new_path + got + 1, wdir, (add_len + 1) * sizeof(wchar_t));
+      old_path = (wchar_t *)R_alloc((size_t)plen, sizeof(wchar_t));
+      DWORD got = GetEnvironmentVariableW(L"PATH", old_path, plen);
+      if (got > 0 && got < plen) {
+        had_path = 1;
+        size_t add_len = (size_t)last_sep;
+        wchar_t *new_path = (wchar_t *)R_alloc(
+            add_len + 1 + (size_t)got + 1, sizeof(wchar_t)
+        );
+        memcpy(new_path, wdir, add_len * sizeof(wchar_t));
+        new_path[add_len] = L';';
+        memcpy(
+            new_path + add_len + 1, old_path, ((size_t)got + 1) * sizeof(wchar_t)
+        );
         SetEnvironmentVariableW(L"PATH", new_path);
       }
     } else {
       SetEnvironmentVariableW(L"PATH", wdir);
     }
+    cr_win_preload_dir(wdir, last_sep);
   }
-  cr_dl_t h = LoadLibraryExW(
-      wpath, NULL,
-      LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS |
-          LOAD_LIBRARY_SEARCH_USER_DIRS
-  );
+  cr_dl_t h = LoadLibraryExW(wpath, NULL, LOAD_WITH_ALTERED_SEARCH_PATH);
   if (h == NULL) {
     DWORD code = GetLastError();
+    cr_win_restore_path(env_saved, old_path, had_path);
     Rf_error(
         "Failed to load '%s' (Windows error %lu)", path, (unsigned long)code
     );
@@ -99,9 +155,22 @@ SEXP c_cr_load_lib(SEXP s_path) {
 
   cr_api_table_t tbl;
   memset(&tbl, 0, sizeof(tbl));
+#ifdef _WIN32
+  FARPROC fp_abi = GetProcAddress(h, "cr_abi_version");
+  if (fp_abi == NULL) {
+    cr_win_restore_path(env_saved, old_path, had_path);
+    cr_close_lib(h);
+    Rf_error("libcomposablerecurrences is missing symbol 'cr_abi_version'");
+  }
+  memcpy(&tbl.abi_version, &fp_abi, sizeof(tbl.abi_version));
+  int32_t abi = tbl.abi_version();
+  cr_win_restore_path(env_saved, old_path, had_path);
+#else
   CR_LOAD_SYM(tbl.abi_version, h, "cr_abi_version");
   int32_t abi = tbl.abi_version();
+#endif
   if (abi != CR_ABI_VERSION) {
+    cr_close_lib(h);
     Rf_error(
         "ABI mismatch for '%s': expected %d, got %d",
         path, (int)CR_ABI_VERSION, (int)abi

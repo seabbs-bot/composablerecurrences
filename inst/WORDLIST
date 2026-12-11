@@ -1,5 +1,6 @@
 ABI
 CMD
+Codecov
 Composable
 ComposableRecurrences
 Euler
@@ -42,6 +43,7 @@ nowcast
 nowcasting
 nowcasts
 overdispersion
+pkgdown
 pre
 qquad
 rangle

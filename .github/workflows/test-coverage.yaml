@@ -33,4 +33,11 @@ jobs:
         run: |
           cov <- covr::package_coverage(quiet = FALSE)
           print(cov)
+          covr::to_cobertura(cov, filename = "cobertura.xml")
         shell: Rscript {0}
+
+      - uses: codecov/codecov-action@v5
+        with:
+          files: ./cobertura.xml
+          fail_ci_if_error: false
+          token: ${{ secrets.CODECOV_TOKEN }}

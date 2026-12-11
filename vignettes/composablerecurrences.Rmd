@@ -49,7 +49,7 @@ gi <- c(0.05, 0.20, 0.30, 0.25, 0.12, 0.08)
 n_days <- 75L
 one_seed <- rep(10, length(gi))
 
-cr_growth(gi = gi, r0 = 1.8)$rate
+growth <- cr_growth(gi = gi, r0 = 1.8)
 one_town <- cr_recurrence_simple(
   gi = gi,
   rt = rep(1.8, n_days),
@@ -58,7 +58,8 @@ one_town <- cr_recurrence_simple(
 
 plot(
   seq_len(n_days), one_town, type = "l", lwd = 2, col = "#1b6ca8",
-  xlab = "Day", ylab = "Infections"
+  xlab = "Day", ylab = "Infections",
+  main = sprintf("Exponential growth rate: %.1f%% per day", 100 * growth$rate)
 )
 ```
 
@@ -75,7 +76,7 @@ $$
 Passing the same `history` to `cr_convolve()` includes pre-day-1 infections in the early reports.
 `cr_window_sums()` aggregates daily reports into consecutive reporting windows such as weeks.
 
-```{r one-delay}
+```{r one-delay, fig.alt = "Daily infections versus delayed reports and weekly total reports in one town."}
 delay <- c(0.00, 0.10, 0.25, 0.30, 0.20, 0.10, 0.05)
 one_reports <- cr_convolve(
   one_town,
@@ -85,7 +86,24 @@ one_reports <- cr_convolve(
 )
 
 week_ends <- seq(7L, 70L, by = 7L)
-head(cr_window_sums(one_reports, ends = week_ends), 4)
+weekly <- cr_window_sums(one_reports, ends = week_ends)
+
+old_par <- par(mfrow = c(1, 2), mar = c(4, 3.8, 1.8, 0.8))
+plot(
+  seq_len(n_days), one_town, type = "l", lwd = 2, col = "#1b6ca8",
+  xlab = "Day", ylab = "Daily count", main = "Infections and reports"
+)
+lines(seq_len(n_days), one_reports, lwd = 2, lty = 2, col = "#d95f02")
+legend(
+  "topleft", c("Infections", "Delayed reports"),
+  col = c("#1b6ca8", "#d95f02"), lty = c(1, 2), lwd = 2, bty = "n", cex = 0.85
+)
+
+barplot(
+  weekly, names.arg = seq_along(weekly), col = "#2a9d8f", border = NA,
+  xlab = "Week", ylab = "Weekly reported cases", main = "Weekly window totals"
+)
+par(old_par)
 ```
 
 ## Three towns with spatial coupling
@@ -155,7 +173,6 @@ sim <- cr_recurrence_depletion(
   history = seed,
   coupling = K
 )
-round(sim$final_pool / pop, 3)
 
 susceptible_share <- 1 - t(apply(sim$values, 1, cumsum)) / pop
 old_par <- par(mfrow = c(1, 2), mar = c(4, 3.8, 1.5, 0.8))
@@ -184,7 +201,7 @@ Towns B and C peak at day 50 when the intervention reduces $R_{t,i}$.
 `cr_recurrence()` exposes the general modifier pipeline and can return a flat terminal `state` vector (`return_state = TRUE`).
 Passing that `state` to a later call continues the trajectory without replaying earlier history, which is how sequential filtering and scenario branching advance step by step.
 
-```{r state-resume}
+```{r state-resume, fig.alt = "Paused and resumed Town A daily infections overlaid on the continuous simulation."}
 mod <- cr_mod_depletion(population = pop, form = "hazard")
 part1 <- cr_recurrence(
   kernel = gi,
@@ -204,5 +221,19 @@ part2 <- cr_recurrence(
   n_times = 35L
 )
 
-max(abs(cbind(part1$values, part2$values) - sim$values))
+stopifnot(max(abs(cbind(part1$values, part2$values) - sim$values)) < 1e-10)
+
+plot(
+  days, sim$values[1, ], type = "l", lwd = 4, col = "grey80",
+  xlab = "Day", ylab = "Town A infections",
+  main = "Pausing and resuming at day 40"
+)
+lines(1:40, part1$values[1, ], lwd = 2, col = "#1b6ca8")
+lines(41:75, part2$values[1, ], lwd = 2, lty = 2, col = "#d95f02")
+abline(v = 40, lty = 3, col = "grey55")
+legend(
+  "topright", c("Continuous", "Part 1 (days 1-40)", "Part 2 (days 41-75)"),
+  col = c("grey80", "#1b6ca8", "#d95f02"),
+  lty = c(1, 1, 2), lwd = c(4, 2, 2), bty = "n", cex = 0.85
+)
 ```
