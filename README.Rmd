@@ -167,7 +167,7 @@ exp_full <- cr_contributions(
   indexing = "primary"
 )
 obs_full <- array(
-  rpois(length(exp_full), as.double(exp_full)),
+  rnbinom(length(exp_full), mu = as.double(exp_full), size = 15),
   dim = dim(exp_full)
 )
 obs_tri <- cr_table_contributions(obs_full, stop = 40L)

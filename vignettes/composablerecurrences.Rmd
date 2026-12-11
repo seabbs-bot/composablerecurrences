@@ -120,7 +120,7 @@ full_exp <- cr_contributions(
   indexing = "primary"
 )
 full_tri <- array(
-  stats::rpois(length(full_exp), as.double(full_exp)),
+  stats::rnbinom(length(full_exp), mu = as.double(full_exp), size = 15),
   dim = dim(full_exp)
 )
 tri_day28 <- cr_table_contributions(full_tri, stop = n_days)
@@ -186,7 +186,7 @@ fit_naive <- cr_smc(
 
 ## Fit a model accounting for right truncation {#truncation}
 
-When passing `tri_day28` with `obs_type = "triangle"`, `cr_smc2()` evaluates the Poisson/negative-binomial likelihood strictly over reported cells `s + l <= T`.
+When passing `tri_day28` with `obs_type = "triangle"`, `cr_smc2()` evaluates a Negative Binomial likelihood by default over reported cells `s + l <= T` (set dispersion to `0` for Poisson).
 At the same time it estimates $\theta = (\sigma_{\text{global}}, \sigma_{\text{local}}, \phi, \text{dispersion})$, adapts the inner particle count up to `max_particles` when rejuvenation acceptance drops below `min_accept_rate`, and draws completed nowcasts.
 
 ```{r fit-triangle}
@@ -200,8 +200,8 @@ fit_tri <- cr_smc2(
   min_accept_rate = 0.2,
   n_param_particles = 24L,
   n_rejuvenate = 2L,
-  prior_lower = c(0.01, 0.01, 0.90, 0.0),
-  prior_upper = c(0.08, 0.16, 1.00, 0.0),
+  prior_lower = c(0.01, 0.01, 0.90, 2.0),
+  prior_upper = c(0.08, 0.16, 1.00, 50.0),
   mixing = mix,
   r0 = c(1.45, 1.25),
   history = seed_hist,

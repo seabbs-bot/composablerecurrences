@@ -243,12 +243,12 @@ cr_smc <- function(
 #' @param n_rejuvenate Integer number of PMMH rejuvenation sweeps after outer
 #'   resampling (`2L` by default).
 #' @param prior_lower Named or length-4 numeric vector giving uniform prior
-#'   lower bounds for `(sigma_global, sigma_local, phi, dispersion)`. Defaults to
-#'   `c(0.0, 0.01, 0.85, 2.0)` for Negative Binomial observations; set the fourth
-#'   entry of `prior_lower` and `prior_upper` to `0.0` for Poisson.
+#'   lower bounds for `(sigma_global, sigma_local, phi, dispersion)`.
+#'   Defaults to `c(0.0, 0.01, 0.85, 2.0)` for Negative Binomial counts; set
+#'   the fourth entry of both bounds to `0.0` for Poisson.
 #' @param prior_upper Named or length-4 numeric vector giving uniform prior
-#'   upper bounds for `(sigma_global, sigma_local, phi, dispersion)`. Defaults to
-#'   `c(0.15, 0.25, 1.0, 50.0)`.
+#'   upper bounds for `(sigma_global, sigma_local, phi, dispersion)`.
+#'   Defaults to `c(0.15, 0.25, 1.0, 50.0)`.
 #' @param proposal_sd Optional length-4 numeric vector of random-walk MH
 #'   proposal SDs (defaults to `0.18 * (prior_upper - prior_lower)`).
 #'
