@@ -121,7 +121,7 @@ fit_en_42 <- estimate_infections(
 )
 ```
 
-```{r load-comparison, echo = FALSE}
+```{r load-comparison, echo = FALSE, eval = TRUE}
 cmp_path <- system.file(
   "extdata", "epinow2-comparison.rds",
   package = "composablerecurrences"
@@ -136,14 +136,15 @@ cmp <- readRDS(cmp_path)
 
 Measured on `r cmp$meta$platform` using `EpiNow2` `r cmp$meta$epinow2_version` and `CmdStan` `r cmp$meta$cmdstan_version` (`1,000` post-warmup HMC draws across `4` parallel chains):
 
-```{r runtime-table, echo = FALSE}
-tab <- cmp$timings |>
-  mutate(
-    across(
-      c("initial_35d_s", "update_to_42d_s", "full_42d_s"),
-      function(x) ifelse(is.na(x), "-", sprintf("%.3f s", x))
-    )
-  )
+```{r runtime-table, echo = FALSE, eval = TRUE}
+fmt <- function(x) ifelse(is.na(x), "-", sprintf("%.3f s", x))
+tab <- data.frame(
+  method = cmp$timings$method,
+  initial_35d_s = fmt(cmp$timings$initial_35d_s),
+  update_to_42d_s = fmt(cmp$timings$update_to_42d_s),
+  full_42d_s = fmt(cmp$timings$full_42d_s),
+  stringsAsFactors = FALSE
+)
 knitr::kable(
   tab,
   col.names = c(
