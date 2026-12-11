@@ -18,8 +18,8 @@ has_docs_pkgs <- composablerecurrences::cr_has_lib() &&
 knitr::opts_chunk$set(
   collapse = TRUE,
   comment = "#>",
-  fig.width = 6.8,
-  fig.height = 3.4,
+  fig.width = 7.0,
+  fig.height = 4.8,
   eval = has_docs_pkgs
 )
 
@@ -36,7 +36,7 @@ knitr::knit_hooks$set(source = function(x, options) {
 })
 ```
 
-Both `composablerecurrences` and [`EpiNow2`](https://epiforecasts.io/EpiNow2/) estimate time-varying reproduction numbers $R_t$ from delayed epidemiological surveillance streams using renewal equations.
+Both `composablerecurrences` and [`EpiNow2`](https://epiforecasts.io/EpiNow2/) estimate time-varying reproduction numbers $R_t$ from delayed surveillance streams using renewal equations.
 They target different modelling workflows and inference design goals.
 
 ```{r setup, message = FALSE}
@@ -49,12 +49,12 @@ library(ggplot2)
 
 | Dimension | `composablerecurrences` | `EpiNow2` |
 |---|---|---|
-| Primary inference | Sequential Monte Carlo (`cr_smc()`, `cr_smc2()`) | Full Bayesian HMC (`NUTS`) or Laplace / Pathfinder via Stan (`CmdStan` / `rstan`) |
+| Primary inference | Sequential Monte Carlo taster (`cr_smc()`, `cr_smc2()`) | Full Bayesian HMC (`NUTS`) or Laplace / Pathfinder via Stan (`CmdStan` / `rstan`) |
 | Online updating | Native (`cr_update()` advances terminal particle state) | Refits full time series when new data arrive |
 | Multi-strata & spatial coupling | Built-in `cr_mixing_matrix()`, gravity coupling, and `cr_mod_redistribute()` | Single series or independent / hierarchical `estimate_infections()` fits |
 | Mechanistic modifiers | Composable susceptible depletion, multi-pool vaccination flows, and behavioural feedback | Growth-rate / GP / back-calculation options without finite-pool flows |
 | Reporting triangles | Native cohort & report-time triangles (`cr_contributions()`, `cr_table_contributions()`) | Right-truncation via `trunc_opts()` on daily report counts |
-| Runtime profile | Sub-second filtering (`cr_smc()`) and seconds for `cr_smc2()` | Seconds to minutes per Stan model fit |
+| Runtime profile | Sub-second filtering (`cr_smc()`) and < 1s `cr_smc2()` | Seconds to minutes per Stan model fit |
 
 ## Choosing the right tool
 
@@ -62,96 +62,181 @@ library(ggplot2)
 - **Use `composablerecurrences`** when you need online step-by-step updating via `cr_update()`, coupled multi-location transmission, mechanistic compartments (susceptible depletion, vaccination, waning), or direct reporting-triangle modelling at C speed without a Stan toolchain.
 - Both tools follow complementary designs inside the broader `EpiAware` and `epinowcast` ecosystems.
 
-## Side-by-side workflow
+## Side-by-side benchmark and fit
 
-In `EpiNow2`, a typical single-series real-time estimation call looks like this (not run here because `EpiNow2` is not required):
+We compare `cr_smc()` + `cr_update()`, `cr_smc2()`, and `EpiNow2::estimate_infections()` on a 42-day Negative Binomial outbreak (`size = 15`) where true $R_t$ transitions linearly from `1.45` down to `0.85` between days 18 and 26.
+Because `EpiNow2` and `CmdStan` are optional at vignette build time, the benchmark script (`data-raw/compare-epinow2.R`) saves precomputed outputs from `EpiNow2` alongside exact elapsed wall-clock timings.
 
-```{r epinow2-example, eval = FALSE}
-library(EpiNow2)
-
-fit_epinow2 <- estimate_infections(
-  data = reported_cases,
-  generation_time = generation_time_opts(dist = gi_dist),
-  delays = delay_opts(dist = delay_dist),
-  rt = rt_opts(prior = list(mean = 1.5, sd = 0.5)),
-  truncation = trunc_opts(dist = trunc_dist)
-)
-```
-
-In `composablerecurrences`, you run filtering directly from the numeric `gi` and `delay` vectors, then advance online when new days arrive:
-
-```{r cr-example-sim, details = "Click to expand for synthetic series setup"}
-set.seed(101)
-gi <- c(0.15, 0.45, 0.25, 0.15)
-delay <- c(0.10, 0.30, 0.30, 0.20, 0.10)
-days <- 1:30
-rt_true <- 1.5 - 0.65 * pmin(pmax((days - 14) / 7, 0), 1)
-seed <- cr_growth(gi = gi, r0 = rt_true[1], initial_infections = 40)$history
-inf <- cr_recurrence_simple(gi = gi, rt = rt_true, history = seed)
-cases <- rpois(length(inf), cr_convolve(inf, kernel = delay, history = seed))
-```
-
-```{r cr-example-run}
-fit_day24 <- cr_smc(
-  observations = cases[1:24],
+```{r epinow2-code, eval = FALSE}
+# Initial 35-day fit + 7-day online update in composablerecurrences
+fit_smc_35 <- cr_smc(
+  observations = cases[1:35],
   gi = gi,
   delay = delay,
   obs_type = "cases",
-  n_particles = 350L,
+  n_particles = 500L,
   sigma_local = 0.08,
-  r0 = 1.5,
-  history = seed
+  phi = 0.98,
+  r0 = 1.45,
+  history = seed,
+  nowcast_draws = 0L
+)
+fit_smc_42 <- cr_update(fit_smc_35, cases[36:42])
+
+# Full joint SMC2 hyperparameter fit (estimating dispersion on [2, 50])
+fit_smc2_42 <- cr_smc2(
+  observations = cases,
+  gi = gi,
+  delay = delay,
+  obs_type = "cases",
+  n_particles = 160L,
+  max_particles = 320L,
+  n_param_particles = 32L,
+  n_rejuvenate = 2L,
+  prior_lower = c(0.00, 0.01, 0.88, 2.0),
+  prior_upper = c(0.06, 0.16, 1.00, 50.0),
+  r0 = 1.45,
+  history = seed,
+  nowcast_draws = 0L
 )
 
-fit_day30 <- cr_update(fit_day24, cases[25:30])
+# Matching Negative Binomial model in EpiNow2 (CmdStan HMC, 4 chains)
+library(EpiNow2)
+fit_en_42 <- estimate_infections(
+  data = data.frame(date = dates, confirm = as.integer(cases)),
+  generation_time = generation_time_opts(
+    dist = NonParametric(pmf = c(0, gi))
+  ),
+  delays = delay_opts(dist = NonParametric(pmf = delay)),
+  rt = rt_opts(prior = LogNormal(mean = 1.45, sd = 0.3)),
+  obs = obs_opts(family = "negbin", week_effect = FALSE),
+  stan = stan_opts(
+    samples = 1000L,
+    warmup = 250L,
+    chains = 4L,
+    cores = 4L,
+    backend = "cmdstanr"
+  ),
+  forecast = forecast_opts(horizon = 0L)
+)
 ```
 
-```{r cr-example-plot, details = "Click to expand for plot code", fig.height = 4.6, fig.alt = "Filtered Rt and expected case reports from cr_smc and cr_update."}
-rt_df <- as.data.frame(fit_day30, variable = "rt") |>
-  mutate(truth = rt_true[time], panel = "Effective reproduction number")
+```{r load-comparison, echo = FALSE}
+cmp_path <- system.file(
+  "extdata", "epinow2-comparison.rds",
+  package = "composablerecurrences"
+)
+if (!nzchar(cmp_path) || !file.exists(cmp_path)) {
+  cmp_path <- file.path("..", "inst", "extdata", "epinow2-comparison.rds")
+}
+cmp <- readRDS(cmp_path)
+```
 
-rep_df <- as.data.frame(fit_day30, variable = "expected_reports") |>
-  mutate(observed = cases[time], panel = "Expected daily reports")
+### Wall-clock runtime
 
-ggplot() +
-  geom_ribbon(
-    data = rt_df, aes(x = time, ymin = q5, ymax = q95),
-    fill = "#1b6ca8", alpha = 0.2
-  ) +
+Measured on `r cmp$meta$platform` using `EpiNow2` `r cmp$meta$epinow2_version` and `CmdStan` `r cmp$meta$cmdstan_version` (`1,000` post-warmup HMC draws across `4` parallel chains):
+
+```{r runtime-table, echo = FALSE}
+tab <- cmp$timings |>
+  mutate(
+    across(
+      c("initial_35d_s", "update_to_42d_s", "full_42d_s"),
+      function(x) ifelse(is.na(x), "-", sprintf("%.3f s", x))
+    )
+  )
+knitr::kable(
+  tab,
+  col.names = c(
+    "Method",
+    "Initial 35 days",
+    "Add days 36 to 42",
+    "Total 42-day wall time"
+  ),
+  align = c("l", "r", "r", "r")
+)
+```
+
+Updating an active `cr_smc()` filter with 7 new daily counts takes `r sprintf("%.0f ms", 1000 * cmp$timings$update_to_42d_s[1])` without re-evaluating days 1 to 35, whereas `cr_smc2()` fits all 42 days and jointly estimates overdispersion (`r sprintf("median %.1f vs true 15.0", cmp$smc2_theta$q50[cmp$smc2_theta$parameter == "dispersion"])`) in `r sprintf("%.2f s", cmp$timings$full_42d_s[2])`.
+Once compiled, refitting `EpiNow2` across all 42 days takes `r sprintf("%.2f s", cmp$timings$update_to_42d_s[3])` (`r sprintf("%.2f s", cmp$timings$initial_35d_s[3])` including first-call Stan compilation).
+
+### Posterior $R_t$ and reported cases
+
+```{r epinow2-plot, details = "Click to expand for plot code", fig.height = 5.2, fig.alt = "Comparison of posterior Rt and expected daily cases from cr_smc plus cr_update, cr_smc2, and EpiNow2 against true simulated values."}
+methods_ord <- c(
+  "cr_smc() + cr_update()",
+  "cr_smc2()",
+  "EpiNow2 (HMC)"
+)
+rt_plot <- cmp$rt_df |>
+  mutate(
+    method = factor(method, levels = methods_ord),
+    panel = "Effective reproduction number R_t"
+  )
+cases_plot <- cmp$cases_df |>
+  mutate(
+    method = factor(method, levels = methods_ord),
+    panel = "Expected daily case reports"
+  )
+truth_rt <- cmp$obs_df |>
+  mutate(panel = "Effective reproduction number R_t")
+truth_cases <- cmp$obs_df |>
+  mutate(panel = "Expected daily case reports")
+
+cols <- c(
+  "cr_smc() + cr_update()" = "#1b6ca8",
+  "cr_smc2()" = "#2a9d8f",
+  "EpiNow2 (HMC)" = "#7b2cbf"
+)
+
+p_rt <- ggplot(rt_plot, aes(x = time)) +
+  geom_ribbon(aes(ymin = q5, ymax = q95, fill = method), alpha = 0.16) +
+  geom_line(aes(y = q50, colour = method), linewidth = 0.85) +
   geom_line(
-    data = rt_df, aes(x = time, y = q50, colour = "Estimate (90% CrI)"),
-    linewidth = 0.9
+    data = truth_rt,
+    aes(x = time, y = rt_true, linetype = "True R_t"),
+    colour = "grey15",
+    linewidth = 0.85
   ) +
-  geom_line(
-    data = rt_df, aes(x = time, y = truth, colour = "True R_t"),
-    linewidth = 0.9, linetype = "dashed"
-  ) +
-  geom_ribbon(
-    data = rep_df, aes(x = time, ymin = q5, ymax = q95),
-    fill = "#1b6ca8", alpha = 0.2
-  ) +
-  geom_line(
-    data = rep_df, aes(x = time, y = q50, colour = "Estimate (90% CrI)"),
-    linewidth = 0.9
-  ) +
-  geom_point(
-    data = rep_df, aes(x = time, y = observed, colour = "Observed cases"),
-    size = 1.6
-  ) +
-  geom_vline(xintercept = 24, linetype = "dotted", colour = "grey55") +
-  facet_wrap(~panel, scales = "free_y", ncol = 1L) +
-  scale_colour_manual(
-    values = c(
-      "Estimate (90% CrI)" = "#1b6ca8",
-      "True R_t" = "#d95f02",
-      "Observed cases" = "grey30"
-    ),
-    name = NULL
-  ) +
+  geom_vline(xintercept = 35, linetype = "dotted", colour = "grey55") +
+  facet_wrap(~method, nrow = 1L) +
+  scale_colour_manual(values = cols, guide = "none") +
+  scale_fill_manual(values = cols, guide = "none") +
+  scale_linetype_manual(values = c("True R_t" = "dashed"), name = NULL) +
   labs(
-    title = "Initial cr_smc() to day 24, updated online to day 30",
-    x = "Day", y = NULL
+    title = "Posterior R_t (90% CrI) across methods",
+    x = NULL,
+    y = expression(R[t])
   ) +
-  theme_minimal(base_size = 11) +
+  theme_minimal(base_size = 10.5) +
   theme(legend.position = "top", panel.grid.minor = element_blank())
+
+p_cases <- ggplot(cases_plot, aes(x = time)) +
+  geom_point(
+    data = truth_cases,
+    aes(x = time, y = cases, shape = "Observed cases"),
+    colour = "grey35",
+    size = 1.2
+  ) +
+  geom_ribbon(aes(ymin = q5, ymax = q95, fill = method), alpha = 0.16) +
+  geom_line(aes(y = q50, colour = method), linewidth = 0.85) +
+  geom_vline(xintercept = 35, linetype = "dotted", colour = "grey55") +
+  facet_wrap(~method, nrow = 1L) +
+  scale_colour_manual(values = cols, guide = "none") +
+  scale_fill_manual(values = cols, guide = "none") +
+  scale_shape_manual(values = c("Observed cases" = 16L), name = NULL) +
+  labs(
+    title = "Expected daily reports (90% CrI)",
+    x = "Day",
+    y = "Daily cases"
+  ) +
+  theme_minimal(base_size = 10.5) +
+  theme(legend.position = "bottom", panel.grid.minor = element_blank())
+
+grid::grid.newpage()
+grid::pushViewport(grid::viewport(layout = grid::grid.layout(2, 1)))
+print(p_rt, vp = grid::viewport(layout.pos.row = 1, layout.pos.col = 1))
+print(p_cases, vp = grid::viewport(layout.pos.row = 2, layout.pos.col = 1))
 ```
+
+Both `cr_smc()` / `cr_smc2()` and `EpiNow2` recover the trajectory from `1.45` to `0.85` and fit daily case reports closely.
+`EpiNow2` yields a smooth Gaussian process curve across the transition, whereas the state-space random walk in `cr_smc()` / `cr_smc2()` tracks sharper step changes with wider particle uncertainty and fast incremental updates.

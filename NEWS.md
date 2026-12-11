@@ -1,8 +1,8 @@
 # composablerecurrences 0.0.0.1000
 
-We are pleased to announce the initial release of `composablerecurrences`, bringing compiled discrete-time epidemic recurrences, reporting triangles, and real-time sequential Monte Carlo (`cr_smc()`, `cr_update()`, and `cr_smc2()`) to R with zero post-install setup.
+We are pleased to announce the initial release of `composablerecurrences`, bringing compiled discrete-time epidemic recurrences, reporting triangles, and a real-time sequential Monte Carlo taster (`cr_smc()`, `cr_update()`, and `cr_smc2()`) to R with zero post-install setup.
 
-![Online SMC2 updating as new case reports arrive](man/figures/realtime-smc2.gif)
+![Real-time Negative Binomial SMC2 nowcasts and Rt estimates across reporting horizons](man/figures/realtime-smc2.gif)
 
 Many infectious disease models mix discrete-time renewal equations with delay convolutions and right-truncated reporting triangles.
 `composablerecurrences` composes these building blocks in compiled C and trimmed Julia via [`ComposableRecurrences.jl`](https://composablerecurrences.epiaware.org), while staging `libcomposablerecurrences` automatically during `R CMD INSTALL`.

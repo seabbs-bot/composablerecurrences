@@ -2,6 +2,7 @@
 output:
   github_document:
     html_preview: false
+    md_extensions: "-implicit_figures"
     pandoc_args: ["--wrap=preserve"]
 ---
 
@@ -42,7 +43,7 @@ knitr::knit_hooks$set(source = function(x, options) {
 [![R-CMD-check](https://github.com/seabbs-bot/composablerecurrences/actions/workflows/R-CMD-check.yaml/badge.svg?branch=main)](https://github.com/seabbs-bot/composablerecurrences/actions/workflows/R-CMD-check.yaml)
 [![Codecov test coverage](https://codecov.io/gh/seabbs-bot/composablerecurrences/branch/main/graph/badge.svg)](https://app.codecov.io/gh/seabbs-bot/composablerecurrences)
 [![pkgdown](https://github.com/seabbs-bot/composablerecurrences/actions/workflows/pkgdown.yaml/badge.svg?branch=main)](https://seabbs-bot.github.io/composablerecurrences/)
-</br>
+<br />
 [![Universe](https://seabbs-bot.r-universe.dev/badges/composablerecurrences)](https://seabbs-bot.r-universe.dev/composablerecurrences)
 [![MIT license](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/seabbs-bot/composablerecurrences/blob/main/LICENSE.md)
 [![GitHub contributors](https://img.shields.io/github/contributors/seabbs-bot/composablerecurrences)](https://github.com/seabbs-bot/composablerecurrences/graphs/contributors)
@@ -266,11 +267,12 @@ print(p_rt, vp = grid::viewport(layout.pos.row = 1, layout.pos.col = 1))
 print(p_nc, vp = grid::viewport(layout.pos.row = 1, layout.pos.col = 2))
 ```
 
-## Online updating in real time
+## Real-time nowcasting and SMC2 taster
 
-`cr_smc2()` learns static hyperparameters and initialises the particle ensemble, and `cr_update()` advances it step by step as new batches of case reports arrive without refitting historical days:
+The package includes a lightweight C-level sequential Monte Carlo taster (`cr_smc()`, `cr_smc2()`, and `cr_update()`) built directly on its recurrence and reporting-triangle operators.
+It uses Negative Binomial observations by default (`dispersion = 0` selects Poisson) and updates both latent $R_t$ and right-truncated case nowcasts as new reporting horizons arrive:
 
-![Online SMC2 updating across arriving case batches](man/figures/realtime-smc2.gif)
+![Real-time Negative Binomial SMC2 nowcasts and Rt estimates across reporting horizons](man/figures/realtime-smc2.gif)
 
 ## Where to learn more
 

@@ -36,7 +36,8 @@ knitr::knit_hooks$set(source = function(x, options) {
 })
 ```
 
-`composablerecurrences` pairs its batched C particle stepper (`cr_step_particles()`) with a native C sequential Monte Carlo engine (`cr_smc()`, `cr_update()`, and `cr_smc2()`) for coupled multi-strata $R_{k,t}$ estimation and right-truncated reporting-triangle nowcasting.
+`composablerecurrences` includes a built-in C sequential Monte Carlo taster (`cr_smc()`, `cr_update()`, and `cr_smc2()`) layered on its batched particle stepper (`cr_step_particles()`) for coupled multi-strata $R_{k,t}$ estimation and right-truncated reporting-triangle nowcasting.
+Whereas full stand-alone SMC2 tooling belongs in a dedicated inference package, this taster demonstrates fast online filtering and adaptive hyperparameter estimation directly inside `composablerecurrences`.
 
 ```{r setup, message = FALSE}
 library(composablerecurrences)
@@ -280,11 +281,11 @@ ggplot() +
   theme(legend.position = "top", panel.grid.minor = element_blank())
 ```
 
-### Animated real-time SMC2 updating
+### Animated real-time Negative Binomial nowcasting
 
-You can pair `cr_smc2()` for initial parameter learning with repeated `cr_update()` calls as daily reporting batches arrive:
+Evaluating `cr_smc2()` across arriving reporting horizons jointly recovers overdispersion, latent $R_t$, and right-truncated case nowcasts from daily reporting triangles (`data-raw/make-realtime-gif.R`):
 
-```{r realtime-gif, echo = FALSE, eval = file.exists("../man/figures/realtime-smc2.gif"), fig.alt = "Animated sequence of real-time SMC2 updates and 3-day forecasts across assessment days."}
+```{r realtime-gif, echo = FALSE, eval = file.exists("../man/figures/realtime-smc2.gif"), fig.alt = "Animated sequence of real-time Negative Binomial SMC2 nowcasts and Rt estimates across reporting horizons."}
 knitr::include_graphics("../man/figures/realtime-smc2.gif")
 ```
 
