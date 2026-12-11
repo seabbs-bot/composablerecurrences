@@ -23,6 +23,8 @@ articles:
       - modifiers-and-pipelines
       - reporting-triangles
       - realtime-smc
+      - benchmarks
+      - comparing-with-epinow2
 
 reference:
   - title: Recurrences and modifiers
