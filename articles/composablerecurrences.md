@@ -15,6 +15,9 @@ during installation.
 ``` r
 
 library(composablerecurrences)
+library(dplyr)
+library(ggplot2)
+library(tidyr)
 ```
 
 ## One town
@@ -44,12 +47,26 @@ one_town <- cr_recurrence_simple(
   rt = rep(1.8, n_days),
   history = one_seed
 )
+```
 
-plot(
-  seq_len(n_days), one_town, type = "l", lwd = 2, col = "#1b6ca8",
-  xlab = "Day", ylab = "Infections",
-  main = sprintf("Exponential growth rate: %.1f%% per day", 100 * growth$rate)
-)
+Click to expand for plot code
+
+``` r
+
+df_one <- data.frame(day = seq_len(n_days), infections = one_town)
+
+ggplot(df_one, aes(x = day, y = infections)) +
+  geom_line(colour = "#1b6ca8", linewidth = 0.9) +
+  labs(
+    title = sprintf(
+      "Exponential growth rate: %.1f%% per day",
+      100 * growth$rate
+    ),
+    x = "Day",
+    y = "Infections"
+  ) +
+  theme_minimal(base_size = 11) +
+  theme(panel.grid.minor = element_blank())
 ```
 
 ![Exponential growth of daily infections in a single
@@ -83,31 +100,55 @@ one_reports <- cr_convolve(
 
 week_ends <- seq(7L, 70L, by = 7L)
 weekly <- cr_window_sums(one_reports, ends = week_ends)
+```
 
-old_par <- par(mfrow = c(1, 2), mar = c(4, 3.8, 1.8, 0.8))
-plot(
-  seq_len(n_days), one_town, type = "l", lwd = 2, col = "#1b6ca8",
-  xlab = "Day", ylab = "Daily count", main = "Infections and reports"
-)
-lines(seq_len(n_days), one_reports, lwd = 2, lty = 2, col = "#d95f02")
-legend(
-  "topleft", c("Infections", "Delayed reports"),
-  col = c("#1b6ca8", "#d95f02"), lty = c(1, 2), lwd = 2, bty = "n", cex = 0.85
-)
+Click to expand for plot code
 
-barplot(
-  weekly, names.arg = seq_along(weekly), col = "#2a9d8f", border = NA,
-  xlab = "Week", ylab = "Weekly reported cases", main = "Weekly window totals"
-)
+``` r
+
+df_daily <- data.frame(
+  day = seq_len(n_days),
+  Infections = one_town,
+  Reports = one_reports
+) |>
+  pivot_longer(
+    c("Infections", "Reports"),
+    names_to = "series",
+    values_to = "count"
+  )
+
+p_daily <- ggplot(
+  df_daily,
+  aes(x = day, y = count, colour = series, linetype = series)
+) +
+  geom_line(linewidth = 0.9) +
+  scale_colour_manual(
+    values = c("Infections" = "#1b6ca8", "Reports" = "#d95f02"),
+    name = NULL
+  ) +
+  scale_linetype_manual(
+    values = c("Infections" = "solid", "Reports" = "dashed"),
+    name = NULL
+  ) +
+  labs(title = "Daily counts", x = "Day", y = "Count") +
+  theme_minimal(base_size = 10) +
+  theme(legend.position = "bottom", panel.grid.minor = element_blank())
+
+df_weekly <- data.frame(week = seq_along(weekly), count = weekly)
+p_week <- ggplot(df_weekly, aes(x = factor(week), y = count)) +
+  geom_col(fill = "#2a9d8f") +
+  labs(title = "Weekly window totals", x = "Week", y = "Reported cases") +
+  theme_minimal(base_size = 10) +
+  theme(panel.grid.minor = element_blank())
+
+grid::grid.newpage()
+grid::pushViewport(grid::viewport(layout = grid::grid.layout(1, 2)))
+print(p_daily, vp = grid::viewport(layout.pos.row = 1, layout.pos.col = 1))
+print(p_week, vp = grid::viewport(layout.pos.row = 1, layout.pos.col = 2))
 ```
 
 ![Daily infections versus delayed reports and weekly total reports in
 one town.](composablerecurrences_files/figure-html/one-delay-1.png)
-
-``` r
-
-par(old_par)
-```
 
 ## Three towns with spatial coupling
 
@@ -124,30 +165,49 @@ without distances,
 [`cr_mixing_matrix()`](https://seabbs-bot.github.io/composablerecurrences/reference/cr_mixing_matrix.md)
 constructs \\K\\ in one call.
 
+Click to expand for gravity coupling setup
+
 ``` r
 
 pop <- c(60000, 25000, 10000)
 dist <- matrix(c(0, 20, 45, 20, 0, 30, 45, 30, 0), nrow = 3)
 grav <- ifelse(row(dist) == col(dist), 0, rep(pop, each = 3) / dist^2)
 K <- 0.998 * diag(3) + 0.002 * grav / rowSums(grav)
-
 seed <- rbind(one_seed, rep(0, 6), rep(0, 6))
+```
+
+``` r
+
 coupled <- cr_recurrence_simple(
   gi = gi,
   rt = matrix(1.8, nrow = 3, ncol = n_days),
   history = seed,
   coupling = K
 )
+```
 
-cols <- c("#1b6ca8", "#d95f02", "#2a9d8f")
-matplot(
-  seq_len(n_days), t(coupled), type = "l", lty = 1, lwd = 2, col = cols,
-  log = "y", xlab = "Day", ylab = "Infections (log scale)"
-)
-legend(
-  "topleft", c("Town A", "Town B", "Town C"),
-  col = cols, lwd = 2, bty = "n"
-)
+Click to expand for plot code
+
+``` r
+
+towns <- c("Town A", "Town B", "Town C")
+df_coupled <- expand.grid(town = towns, day = seq_len(n_days)) |>
+  mutate(infections = as.vector(coupled))
+
+ggplot(df_coupled, aes(x = day, y = infections, colour = town)) +
+  geom_line(linewidth = 0.9) +
+  scale_y_log10() +
+  scale_colour_manual(
+    values = c(
+      "Town A" = "#1b6ca8",
+      "Town B" = "#d95f02",
+      "Town C" = "#2a9d8f"
+    ),
+    name = NULL
+  ) +
+  labs(x = "Day", y = "Infections (log scale)") +
+  theme_minimal(base_size = 11) +
+  theme(legend.position = "top", panel.grid.minor = element_blank())
 ```
 
 ![Log-scale daily infections across three coupled towns seeded only in
@@ -183,33 +243,44 @@ sim <- cr_recurrence_depletion(
   history = seed,
   coupling = K
 )
+```
+
+Click to expand for plot code
+
+``` r
 
 susceptible_share <- 1 - t(apply(sim$values, 1, cumsum)) / pop
-old_par <- par(mfrow = c(1, 2), mar = c(4, 3.8, 1.5, 0.8))
-matplot(
-  days, t(sim$values), type = "l", lty = 1, lwd = 2, col = cols,
-  xlab = "Day", ylab = "Daily infections"
-)
-abline(v = c(50, 56), lty = 3, col = "grey60")
-matplot(
-  days, t(susceptible_share), type = "l", lty = 1, lwd = 2, col = cols,
-  ylim = c(0, 1), xlab = "Day", ylab = "Susceptible share"
-)
-abline(v = c(50, 56), lty = 3, col = "grey60")
-legend(
-  "bottomleft", c("Town A", "Town B", "Town C"),
-  col = cols, lwd = 2, bty = "n"
-)
+df_full <- expand.grid(town = towns, day = days) |>
+  mutate(
+    Infections = as.vector(sim$values),
+    `Susceptible share` = as.vector(susceptible_share)
+  ) |>
+  pivot_longer(
+    c("Infections", "Susceptible share"),
+    names_to = "metric",
+    values_to = "value"
+  )
+
+ggplot(df_full, aes(x = day, y = value, colour = town)) +
+  geom_line(linewidth = 0.9) +
+  geom_vline(xintercept = c(50, 56), linetype = "dotted", colour = "grey55") +
+  facet_wrap(~metric, scales = "free_y") +
+  scale_colour_manual(
+    values = c(
+      "Town A" = "#1b6ca8",
+      "Town B" = "#d95f02",
+      "Town C" = "#2a9d8f"
+    ),
+    name = NULL
+  ) +
+  labs(x = "Day", y = NULL) +
+  theme_minimal(base_size = 11) +
+  theme(legend.position = "top", panel.grid.minor = element_blank())
 ```
 
 ![Infections and remaining susceptible share across three towns under
 depletion and an
 intervention.](composablerecurrences_files/figure-html/full-model-1.png)
-
-``` r
-
-par(old_par)
-```
 
 Town A peaks around day 36 from susceptible depletion before the
 intervention begins. Towns B and C peak at day 50 when the intervention
@@ -245,20 +316,67 @@ part2 <- cr_recurrence(
 )
 
 stopifnot(max(abs(cbind(part1$values, part2$values) - sim$values)) < 1e-10)
+```
 
-plot(
-  days, sim$values[1, ], type = "l", lwd = 4, col = "grey80",
-  xlab = "Day", ylab = "Town A infections",
-  main = "Pausing and resuming at day 40"
+Click to expand for plot code
+
+``` r
+
+df_resume <- bind_rows(
+  data.frame(
+    day = days,
+    infections = sim$values[1, ],
+    segment = "Continuous"
+  ),
+  data.frame(
+    day = 1:40,
+    infections = part1$values[1, ],
+    segment = "Part 1 (days 1-40)"
+  ),
+  data.frame(
+    day = 41:75,
+    infections = part2$values[1, ],
+    segment = "Part 2 (days 41-75)"
+  )
 )
-lines(1:40, part1$values[1, ], lwd = 2, col = "#1b6ca8")
-lines(41:75, part2$values[1, ], lwd = 2, lty = 2, col = "#d95f02")
-abline(v = 40, lty = 3, col = "grey55")
-legend(
-  "topright", c("Continuous", "Part 1 (days 1-40)", "Part 2 (days 41-75)"),
-  col = c("grey80", "#1b6ca8", "#d95f02"),
-  lty = c(1, 1, 2), lwd = c(4, 2, 2), bty = "n", cex = 0.85
-)
+
+ggplot(
+  df_resume,
+  aes(x = day, y = infections, colour = segment, linetype = segment)
+) +
+  geom_line(aes(linewidth = segment)) +
+  geom_vline(xintercept = 40, linetype = "dotted", colour = "grey55") +
+  scale_colour_manual(
+    values = c(
+      "Continuous" = "grey75",
+      "Part 1 (days 1-40)" = "#1b6ca8",
+      "Part 2 (days 41-75)" = "#d95f02"
+    ),
+    name = NULL
+  ) +
+  scale_linetype_manual(
+    values = c(
+      "Continuous" = "solid",
+      "Part 1 (days 1-40)" = "solid",
+      "Part 2 (days 41-75)" = "dashed"
+    ),
+    name = NULL
+  ) +
+  scale_linewidth_manual(
+    values = c(
+      "Continuous" = 2.0,
+      "Part 1 (days 1-40)" = 0.9,
+      "Part 2 (days 41-75)" = 0.9
+    ),
+    guide = "none"
+  ) +
+  labs(
+    title = "Pausing and resuming at day 40",
+    x = "Day",
+    y = "Town A infections"
+  ) +
+  theme_minimal(base_size = 11) +
+  theme(legend.position = "top", panel.grid.minor = element_blank())
 ```
 
 ![Paused and resumed Town A daily infections overlaid on the continuous

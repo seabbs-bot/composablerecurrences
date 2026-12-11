@@ -13,3 +13,7 @@
   truncation](https://seabbs-bot.github.io/composablerecurrences/articles/reporting-triangles.md):
 - [Real-time Rt estimation, nowcasting, and
   SMC2](https://seabbs-bot.github.io/composablerecurrences/articles/realtime-smc.md):
+- [Performance compared with pure
+  R](https://seabbs-bot.github.io/composablerecurrences/articles/benchmarks.md):
+- [Comparing composablerecurrences with
+  EpiNow2](https://seabbs-bot.github.io/composablerecurrences/articles/comparing-with-epinow2.md):

@@ -30,6 +30,8 @@
     <li><a class="dropdown-item" href="../articles/modifiers-and-pipelines.html">Vaccination, waning, and movement modifiers</a></li>
     <li><a class="dropdown-item" href="../articles/reporting-triangles.html">Delays, reporting triangles, and right truncation</a></li>
     <li><a class="dropdown-item" href="../articles/realtime-smc.html">Real-time Rt estimation, nowcasting, and SMC2</a></li>
+    <li><a class="dropdown-item" href="../articles/benchmarks.html">Performance compared with pure R</a></li>
+    <li><a class="dropdown-item" href="../articles/comparing-with-epinow2.html">Comparing composablerecurrences with EpiNow2</a></li>
   </ul></li>
 <li class="active nav-item"><a class="nav-link" href="../news/index.html">Changelog</a></li>
       </ul><ul class="navbar-nav"><li class="nav-item"><form class="form-inline" role="search">
@@ -54,6 +56,11 @@
 
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.0.0.1000" id="composablerecurrences-0001000">composablerecurrences 0.0.0.1000<a class="anchor" aria-label="anchor" href="#composablerecurrences-0001000"></a></h2>
+<p>We are pleased to announce the initial release of <code>composablerecurrences</code>, bringing compiled discrete-time epidemic recurrences, reporting triangles, and real-time sequential Monte Carlo (<code><a href="../reference/cr_smc.html">cr_smc()</a></code>, <code><a href="../reference/cr_update.html">cr_update()</a></code>, and <code><a href="../reference/cr_smc2.html">cr_smc2()</a></code>) to R with zero post-install setup.</p>
+<div class="float">
+<img src="reference/figures/realtime-smc2.gif" alt="Online SMC2 updating as new case reports arrive"><div class="figcaption">Online SMC2 updating as new case reports arrive</div>
+</div>
+<p>Many infectious disease models mix discrete-time renewal equations with delay convolutions and right-truncated reporting triangles. <code>composablerecurrences</code> composes these building blocks in compiled C and trimmed Julia via <a href="https://composablerecurrences.epiaware.org" class="external-link"><code>ComposableRecurrences.jl</code></a>, while staging <code>libcomposablerecurrences</code> automatically during <code>R CMD INSTALL</code>. Once initialised with <code><a href="../reference/cr_smc2.html">cr_smc2()</a></code>, <code><a href="../reference/cr_update.html">cr_update()</a></code> advances existing particle states step by step as daily case reports arrive rather than refitting earlier history.</p>
 <div class="section level3">
 <h3 id="new-features-0-0-0-1000">New features<a class="anchor" aria-label="anchor" href="#new-features-0-0-0-1000"></a></h3>
 <ul><li>Added zero-copy <code>.Call</code> bindings to <code>libcomposablerecurrences</code> covering linear, coupled, and composable multi-modifier recurrences (<code><a href="../reference/cr_recurrence_simple.html">cr_recurrence_simple()</a></code>, <code><a href="../reference/cr_recurrence_depletion.html">cr_recurrence_depletion()</a></code>, <code><a href="../reference/cr_recurrence.html">cr_recurrence()</a></code>, <code><a href="../reference/cr_step_particles.html">cr_step_particles()</a></code>).</li>
@@ -61,6 +68,21 @@
 <li>Added window aggregation and coupled Euler-Lotka growth-rate solvers (<code><a href="../reference/cr_window_sums.html">cr_window_sums()</a></code>, <code><a href="../reference/cr_growth.html">cr_growth()</a></code>).</li>
 <li>Added C-level sequential Monte Carlo (<code><a href="../reference/cr_smc.html">cr_smc()</a></code>) and SMC2 (<code><a href="../reference/cr_smc2.html">cr_smc2()</a></code>) inference for multi-strata <code>R_t</code>, right-truncated reporting-triangle nowcasting, and online step-by-step updates (<code><a href="../reference/cr_update.html">cr_update()</a></code>).</li>
 <li>Added <code>src/Makevars</code> and <code>src/Makevars.win</code> install-time staging via <code>tools/configure.R</code> so <code><a href="https://seabbs-bot.github.io/composablerecurrences/">library(composablerecurrences)</a></code> runs without post-install setup.</li>
+</ul></div>
+<div class="section level3">
+<h3 id="learn-more-0-0-0-1000">Learn more<a class="anchor" aria-label="anchor" href="#learn-more-0-0-0-1000"></a></h3>
+<ul><li>Getting started: <code><a href="../articles/composablerecurrences.html">vignette("composablerecurrences")</a></code>
+</li>
+<li>Vaccination, waning, and movement modifiers: <code><a href="../articles/modifiers-and-pipelines.html">vignette("modifiers-and-pipelines")</a></code>
+</li>
+<li>Delays and right-truncated reporting triangles: <code><a href="../articles/reporting-triangles.html">vignette("reporting-triangles")</a></code>
+</li>
+<li>Real-time SMC2 and online updating: <code><a href="../articles/realtime-smc.html">vignette("realtime-smc")</a></code>
+</li>
+<li>Pure-R benchmarks: <code><a href="../articles/benchmarks.html">vignette("benchmarks")</a></code>
+</li>
+<li>Comparing with <code>EpiNow2</code>: <code><a href="../articles/comparing-with-epinow2.html">vignette("comparing-with-epinow2")</a></code>
+</li>
 </ul></div>
 </div>
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>

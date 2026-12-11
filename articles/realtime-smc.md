@@ -13,6 +13,9 @@ reporting-triangle nowcasting.
 ``` r
 
 library(composablerecurrences)
+library(dplyr)
+library(ggplot2)
+library(tidyr)
 ```
 
 ## Coupled multi-location dynamics
@@ -36,6 +39,8 @@ Binomial (`dispersion > 0`) likelihood.
 Let us simulate a 28-day outbreak across two coupled locations observed
 via a right-truncated 5-lag reporting triangle on day 28.
 
+Click to expand for simulation setup
+
 ``` r
 
 set.seed(2026)
@@ -58,7 +63,6 @@ sim <- cr_recurrence_depletion(
   gi = gi, rt = rt_true, population = pop, history = seed, coupling = mix
 )
 
-# Full eventual triangle vs triangle observed at day 28
 tri_eventual <- cr_contributions(
   sim$values, kernel = delay, stop = 32L, indexing = "primary"
 )
@@ -91,60 +95,95 @@ fit <- cr_smc(
   history = seed,
   nowcast_draws = 150L
 )
+```
 
-rt_df <- subset(as.data.frame(fit, variable = "rt"), stratum == 1)
-nc_df <- subset(as.data.frame(fit, variable = "nowcast"), stratum == 1)
-obs_by_onset <- colSums(obs_day28[1, , ])
-eventual_by_onset <- colSums(obs_full[1, , ])
+Click to expand for plot code
 
-old_par <- par(mfrow = c(1, 2), mar = c(4, 3.8, 1.8, 0.8))
-plot(
-  days, rt_df$q50, type = "l", lwd = 2, col = "#1b6ca8",
-  ylim = c(0.6, 1.9), xlab = "Day", ylab = expression(R[t]),
-  main = "Location 1: R_t"
-)
-polygon(
-  c(days, rev(days)), c(rt_df$q5, rev(rt_df$q95)),
-  col = adjustcolor("#1b6ca8", alpha.f = 0.2), border = NA
-)
-lines(days, rt_true[1, ], lwd = 2, lty = 2, col = "#d95f02")
-abline(h = 1, lty = 3, col = "grey50")
+``` r
 
-plot(
-  days, nc_df$q50, type = "l", lwd = 2, col = "#1b6ca8",
-  ylim = c(0, max(nc_df$q95, eventual_by_onset) * 1.05),
-  xlab = "Onset day", ylab = "Cases by onset",
-  main = "Location 1: nowcast"
-)
-polygon(
-  c(days, rev(days)), c(nc_df$q5, rev(nc_df$q95)),
-  col = adjustcolor("#1b6ca8", alpha.f = 0.2), border = NA
-)
-points(days, eventual_by_onset, pch = 16, cex = 0.8, col = "#2a9d8f")
-points(days, obs_by_onset, pch = 1, cex = 0.8, col = "#d95f02")
-legend(
-  "topleft",
-  c("Nowcast (90% CrI)", "Eventual", "Truncated at day 28"),
-  col = c("#1b6ca8", "#2a9d8f", "#d95f02"),
-  lty = c(1, NA, NA), pch = c(NA, 16, 1), lwd = c(2, NA, NA),
-  bty = "n", cex = 0.78
-)
+rt_df <- as.data.frame(fit, variable = "rt") |>
+  filter(stratum == 1L) |>
+  mutate(truth = rt_true[1, time])
+
+nc_df <- as.data.frame(fit, variable = "nowcast") |>
+  filter(stratum == 1L) |>
+  mutate(
+    eventual = colSums(obs_full[1, , ]),
+    truncated = colSums(obs_day28[1, , ])
+  )
+
+p_rt <- ggplot(rt_df, aes(x = time)) +
+  geom_ribbon(
+    aes(ymin = q5, ymax = q95, fill = "Posterior (90% CrI)"),
+    alpha = 0.2
+  ) +
+  geom_line(
+    aes(y = q50, colour = "Posterior (90% CrI)"),
+    linewidth = 0.9
+  ) +
+  geom_line(
+    aes(y = truth, colour = "True R_t"),
+    linewidth = 0.9, linetype = "dashed"
+  ) +
+  geom_hline(yintercept = 1, linetype = "dotted", colour = "grey55") +
+  scale_colour_manual(
+    values = c("Posterior (90% CrI)" = "#1b6ca8", "True R_t" = "#d95f02"),
+    name = NULL
+  ) +
+  scale_fill_manual(
+    values = c("Posterior (90% CrI)" = "#1b6ca8"),
+    guide = "none"
+  ) +
+  guides(colour = guide_legend(nrow = 2)) +
+  labs(title = "Location 1: R_t", x = "Day", y = expression(R[t])) +
+  theme_minimal(base_size = 10) +
+  theme(legend.position = "bottom", panel.grid.minor = element_blank())
+
+p_nc <- ggplot(nc_df, aes(x = time)) +
+  geom_ribbon(
+    aes(ymin = q5, ymax = q95, fill = "Nowcast (90% CrI)"),
+    alpha = 0.2
+  ) +
+  geom_line(
+    aes(y = q50, colour = "Nowcast (90% CrI)"),
+    linewidth = 0.9
+  ) +
+  geom_point(aes(y = eventual, colour = "Eventual"), shape = 16, size = 1.7) +
+  geom_point(aes(y = truncated, colour = "Truncated"), shape = 1, size = 1.7) +
+  scale_colour_manual(
+    values = c(
+      "Nowcast (90% CrI)" = "#1b6ca8",
+      "Eventual" = "#2a9d8f",
+      "Truncated" = "#d95f02"
+    ),
+    name = NULL
+  ) +
+  scale_fill_manual(
+    values = c("Nowcast (90% CrI)" = "#1b6ca8"),
+    guide = "none"
+  ) +
+  guides(colour = guide_legend(nrow = 2)) +
+  labs(title = "Location 1: nowcast", x = "Onset day", y = "Cases by onset") +
+  theme_minimal(base_size = 10) +
+  theme(legend.position = "bottom", panel.grid.minor = element_blank())
+
+grid::grid.newpage()
+grid::pushViewport(grid::viewport(layout = grid::grid.layout(1, 2)))
+print(p_rt, vp = grid::viewport(layout.pos.row = 1, layout.pos.col = 1))
+print(p_nc, vp = grid::viewport(layout.pos.row = 1, layout.pos.col = 2))
 ```
 
 ![Posterior Rt estimates and right-truncated nowcast in Location
 1.](realtime-smc_files/figure-html/fit-smc-1.png)
 
-``` r
-
-par(old_par)
-```
-
 ## Online updating as new case reports arrive
 
 For aggregated daily case streams (`obs_type = "cases"`),
 [`cr_smc()`](https://seabbs-bot.github.io/composablerecurrences/reference/cr_smc.md)
-stores the terminal particle ensemble (`final_state`, `final_log_rt`,
-and `final_delay_tail`). When new daily reports arrive,
+and
+[`cr_smc2()`](https://seabbs-bot.github.io/composablerecurrences/reference/cr_smc2.md)
+store the terminal particle ensemble (`final_state`, `final_log_rt`, and
+`final_delay_tail`). When new daily reports arrive,
 [`cr_update()`](https://seabbs-bot.github.io/composablerecurrences/reference/cr_update.md)
 steps the existing particles forward without refitting the full
 historical series, and trailing `NA` columns produce multi-step
@@ -176,57 +215,88 @@ fit_day20 <- cr_smc(
 # Advance across days 21..28 plus a 3-day forecast horizon (NA columns)
 new_chunk <- cbind(cases_daily[, 21:28], matrix(NA_real_, nrow = 2, ncol = 3))
 fit_online <- cr_update(fit_day20, new_chunk)
-on_df <- subset(
-  as.data.frame(fit_online, variable = "expected_reports"),
-  stratum == 1
-)
-fc <- on_df$time > 28
+```
 
-plot(
-  on_df$time, on_df$q50, type = "n",
-  ylim = c(0, max(on_df$q95, cases_daily[1, ]) * 1.08),
-  xlab = "Day", ylab = "Expected daily reports",
-  main = "Location 1: online update and 3-day forecast"
+Click to expand for plot code
+
+``` r
+
+on_df <- as.data.frame(fit_online, variable = "expected_reports") |>
+  filter(stratum == 1L) |>
+  mutate(phase = ifelse(time <= 28L, "Filtered (90% CrI)", "3-day forecast"))
+
+obs_pts <- data.frame(
+  time = days,
+  cases = cases_daily[1, ],
+  batch = ifelse(days <= 20L, "Initial cases", "Updated cases")
 )
-polygon(
-  c(on_df$time[!fc], rev(on_df$time[!fc])),
-  c(on_df$q5[!fc], rev(on_df$q95[!fc])),
-  col = adjustcolor("#1b6ca8", alpha.f = 0.2), border = NA
-)
-polygon(
-  c(on_df$time[on_df$time >= 28], rev(on_df$time[on_df$time >= 28])),
-  c(on_df$q5[on_df$time >= 28], rev(on_df$q95[on_df$time >= 28])),
-  col = adjustcolor("#2a9d8f", alpha.f = 0.25), border = NA
-)
-lines(on_df$time[on_df$time <= 20], on_df$q50[on_df$time <= 20],
-      lwd = 2, col = "#1b6ca8")
-lines(
-  on_df$time[on_df$time >= 20 & !fc],
-  on_df$q50[on_df$time >= 20 & !fc],
-  lwd = 2, col = "#1b6ca8"
-)
-lines(
-  on_df$time[on_df$time >= 28],
-  on_df$q50[on_df$time >= 28],
-  lwd = 2, lty = 2, col = "#2a9d8f"
-)
-points(1:20, cases_daily[1, 1:20], pch = 16, cex = 0.75, col = "grey30")
-points(21:28, cases_daily[1, 21:28], pch = 16, cex = 0.85, col = "#d95f02")
-abline(v = c(20, 28), lty = 3, col = "grey55")
-legend(
-  "topleft",
-  c(
-    "Initial cases", "Updated cases",
-    "Filtered (90% CrI)", "3-day forecast"
-  ),
-  col = c("grey30", "#d95f02", "#1b6ca8", "#2a9d8f"),
-  pch = c(16, 16, NA, NA), lty = c(NA, NA, 1, 2), lwd = c(NA, NA, 2, 2),
-  bty = "n", cex = 0.78
-)
+
+ggplot() +
+  geom_ribbon(
+    data = filter(on_df, time <= 28L),
+    aes(x = time, ymin = q5, ymax = q95, fill = "Filtered (90% CrI)"),
+    alpha = 0.2
+  ) +
+  geom_ribbon(
+    data = filter(on_df, time >= 28L),
+    aes(x = time, ymin = q5, ymax = q95, fill = "3-day forecast"),
+    alpha = 0.25
+  ) +
+  geom_line(
+    data = filter(on_df, time <= 28L),
+    aes(x = time, y = q50, colour = "Filtered (90% CrI)"),
+    linewidth = 0.9
+  ) +
+  geom_line(
+    data = filter(on_df, time >= 28L),
+    aes(x = time, y = q50, colour = "3-day forecast"),
+    linewidth = 0.9, linetype = "dashed"
+  ) +
+  geom_point(
+    data = obs_pts,
+    aes(x = time, y = cases, colour = batch),
+    size = 1.7
+  ) +
+  geom_vline(xintercept = c(20, 28), linetype = "dotted", colour = "grey55") +
+  scale_colour_manual(
+    values = c(
+      "Initial cases" = "grey30",
+      "Updated cases" = "#d95f02",
+      "Filtered (90% CrI)" = "#1b6ca8",
+      "3-day forecast" = "#2a9d8f"
+    ),
+    name = NULL
+  ) +
+  scale_fill_manual(
+    values = c(
+      "Filtered (90% CrI)" = "#1b6ca8",
+      "3-day forecast" = "#2a9d8f"
+    ),
+    guide = "none"
+  ) +
+  guides(colour = guide_legend(nrow = 2)) +
+  labs(
+    title = "Location 1: online update and 3-day forecast",
+    x = "Day",
+    y = "Expected daily reports"
+  ) +
+  theme_minimal(base_size = 11) +
+  theme(legend.position = "top", panel.grid.minor = element_blank())
 ```
 
 ![Online expected case reports and 3-day forecast in Location
 1.](realtime-smc_files/figure-html/online-update-1.png)
+
+### Animated real-time SMC2 updating
+
+You can pair
+[`cr_smc2()`](https://seabbs-bot.github.io/composablerecurrences/reference/cr_smc2.md)
+for initial parameter learning with repeated
+[`cr_update()`](https://seabbs-bot.github.io/composablerecurrences/reference/cr_update.md)
+calls as daily reporting batches arrive:
+
+![Animated sequence of real-time SMC2 updates and 3-day forecasts across
+assessment days.](../reference/figures/realtime-smc2.gif)
 
 ## Estimating innovation scales and dispersion with SMC2
 
@@ -258,44 +328,89 @@ fit2 <- cr_smc2(
   history = seed,
   nowcast_draws = 60L
 )
+```
 
-rt2 <- subset(as.data.frame(fit2, variable = "rt"), stratum == 1)
-p_labs <- c(
-  expression(sigma[global]),
-  expression(sigma[local]),
-  expression(phi)
-)
+Click to expand for plot code
 
-old_par <- par(mfrow = c(2, 2), mar = c(4, 3.8, 2.0, 0.8))
-for (k in 1:3) {
-  vals <- fit2$theta_draws[k, ]
-  qs <- quantile(vals, probs = c(0.05, 0.5, 0.95))
-  hist(
-    vals, breaks = 8, freq = FALSE,
-    col = adjustcolor("#1b6ca8", alpha.f = 0.35),
-    border = "white", xlim = c(p_lo[k], p_hi[k]),
-    xlab = p_labs[k], ylab = "Density", main = ""
+``` r
+
+p_names <- c("sigma[global]", "sigma[local]", "phi")
+theta_df <- lapply(1:3, function(k) {
+  return(data.frame(
+    parameter = factor(p_names[k], levels = p_names),
+    value = fit2$theta_draws[k, ],
+    lo = p_lo[k],
+    hi = p_hi[k]
+  ))
+}) |>
+  bind_rows()
+
+theta_sum <- theta_df |>
+  group_by(parameter) |>
+  summarise(
+    q5 = quantile(value, 0.05),
+    q50 = quantile(value, 0.50),
+    q95 = quantile(value, 0.95),
+    .groups = "drop"
   )
-  abline(v = qs, col = c("#d95f02", "#1b6ca8", "#d95f02"),
-         lty = c(3, 1, 3), lwd = c(1.5, 2, 1.5))
-}
-plot(
-  days, rt2$q50, type = "l", lwd = 2, col = "#1b6ca8",
-  ylim = c(0.6, 1.9), xlab = "Day", ylab = expression(R[t]),
-  main = "SMC2: Location 1 R_t"
-)
-polygon(
-  c(days, rev(days)), c(rt2$q5, rev(rt2$q95)),
-  col = adjustcolor("#1b6ca8", alpha.f = 0.2), border = NA
-)
-lines(days, rt_true[1, ], lwd = 2, lty = 2, col = "#d95f02")
-abline(h = 1, lty = 3, col = "grey50")
+
+p_theta <- ggplot(theta_df, aes(x = value)) +
+  geom_histogram(
+    aes(y = after_stat(density)),
+    bins = 8L, fill = "#1b6ca8", alpha = 0.35, colour = "white"
+  ) +
+  geom_vline(
+    data = theta_sum, aes(xintercept = q50),
+    colour = "#1b6ca8", linewidth = 0.9
+  ) +
+  geom_vline(
+    data = theta_sum, aes(xintercept = q5),
+    colour = "#d95f02", linetype = "dotted", linewidth = 0.8
+  ) +
+  geom_vline(
+    data = theta_sum, aes(xintercept = q95),
+    colour = "#d95f02", linetype = "dotted", linewidth = 0.8
+  ) +
+  facet_wrap(~parameter, scales = "free", labeller = label_parsed) +
+  labs(title = "Posterior hyperparameters", x = NULL, y = "Density") +
+  theme_minimal(base_size = 10) +
+  theme(panel.grid.minor = element_blank())
+
+rt2 <- as.data.frame(fit2, variable = "rt") |>
+  filter(stratum == 1L) |>
+  mutate(truth = rt_true[1, time])
+
+p_rt2 <- ggplot(rt2, aes(x = time)) +
+  geom_ribbon(
+    aes(ymin = q5, ymax = q95, fill = "SMC2 (90% CrI)"),
+    alpha = 0.2
+  ) +
+  geom_line(
+    aes(y = q50, colour = "SMC2 (90% CrI)"),
+    linewidth = 0.9
+  ) +
+  geom_line(
+    aes(y = truth, colour = "True R_t"),
+    linewidth = 0.9, linetype = "dashed"
+  ) +
+  geom_hline(yintercept = 1, linetype = "dotted", colour = "grey55") +
+  scale_colour_manual(
+    values = c("SMC2 (90% CrI)" = "#1b6ca8", "True R_t" = "#d95f02"),
+    name = NULL
+  ) +
+  scale_fill_manual(
+    values = c("SMC2 (90% CrI)" = "#1b6ca8"),
+    guide = "none"
+  ) +
+  labs(title = "SMC2: Location 1 R_t", x = "Day", y = expression(R[t])) +
+  theme_minimal(base_size = 10) +
+  theme(legend.position = "bottom", panel.grid.minor = element_blank())
+
+grid::grid.newpage()
+grid::pushViewport(grid::viewport(layout = grid::grid.layout(2, 1)))
+print(p_theta, vp = grid::viewport(layout.pos.row = 1, layout.pos.col = 1))
+print(p_rt2, vp = grid::viewport(layout.pos.row = 2, layout.pos.col = 1))
 ```
 
 ![Posterior SMC2 distributions for sigma_global, sigma_local, phi, and
 Location 1 Rt.](realtime-smc_files/figure-html/fit-smc2-1.png)
-
-``` r
-
-par(old_par)
-```

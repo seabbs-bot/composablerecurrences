@@ -8,6 +8,9 @@ underlying renewal loop. Each modifier transforms the step demand
 ``` r
 
 library(composablerecurrences)
+library(dplyr)
+library(ggplot2)
+library(tidyr)
 ```
 
 ## Multi-pool vaccination and waning immunity
@@ -64,37 +67,70 @@ run_base <- cr_recurrence(
   kernel = gi, gain = rt, history = seed,
   modifiers = list(no_vax_mod)
 )
+```
+
+Click to expand for plot code
+
+``` r
 
 days <- seq_len(n_days)
-old_par <- par(mfrow = c(1, 2), mar = c(4, 3.8, 1.5, 0.8))
-plot(
-  days, run_base$values[1, ], type = "l", lwd = 2, col = "grey45", lty = 2,
-  xlab = "Day", ylab = "Daily infections"
-)
-lines(days, run_vax$values[1, ], lwd = 2, col = "#1b6ca8")
-legend(
-  "topright", c("No vaccination", "Vaccination + waning"),
-  col = c("grey45", "#1b6ca8"), lty = c(2, 1), lwd = 2, bty = "n", cex = 0.85
-)
+df_inf <- data.frame(
+  day = days,
+  `No vaccination` = run_base$values[1, ],
+  `Vaccination + waning` = run_vax$values[1, ],
+  check.names = FALSE
+) |>
+  pivot_longer(-day, names_to = "series", values_to = "value")
 
-plot(
-  days, run_vax$trace[1, ] / 1000, type = "l", lwd = 2, col = "#d95f02",
-  ylim = c(0, 50), xlab = "Day", ylab = "Pool size (thousands)"
-)
-lines(days, run_vax$trace[2, ] / 1000, lwd = 2, col = "#2a9d8f")
-legend(
-  "right", c("Pool 1 (unvaccinated)", "Pool 2 (vaccinated)"),
-  col = c("#d95f02", "#2a9d8f"), lwd = 2, bty = "n", cex = 0.85
-)
+p1 <- ggplot(
+  df_inf,
+  aes(x = day, y = value, colour = series, linetype = series)
+) +
+  geom_line(linewidth = 0.9) +
+  scale_colour_manual(
+    values = c(
+      "No vaccination" = "grey45",
+      "Vaccination + waning" = "#1b6ca8"
+    ),
+    name = NULL
+  ) +
+  scale_linetype_manual(
+    values = c("No vaccination" = "dashed", "Vaccination + waning" = "solid"),
+    name = NULL
+  ) +
+  labs(title = "Daily infections", x = "Day", y = "Infections") +
+  theme_minimal(base_size = 10) +
+  theme(legend.position = "bottom", panel.grid.minor = element_blank())
+
+df_pools <- data.frame(
+  day = days,
+  `Pool 1 (unvaccinated)` = run_vax$trace[1, ] / 1000,
+  `Pool 2 (vaccinated)` = run_vax$trace[2, ] / 1000,
+  check.names = FALSE
+) |>
+  pivot_longer(-day, names_to = "pool", values_to = "thousands")
+
+p2 <- ggplot(df_pools, aes(x = day, y = thousands, colour = pool)) +
+  geom_line(linewidth = 0.9) +
+  scale_colour_manual(
+    values = c(
+      "Pool 1 (unvaccinated)" = "#d95f02",
+      "Pool 2 (vaccinated)" = "#2a9d8f"
+    ),
+    name = NULL
+  ) +
+  labs(title = "Susceptible pools", x = "Day", y = "Pool size (thousands)") +
+  theme_minimal(base_size = 10) +
+  theme(legend.position = "bottom", panel.grid.minor = element_blank())
+
+grid::grid.newpage()
+grid::pushViewport(grid::viewport(layout = grid::grid.layout(1, 2)))
+print(p1, vp = grid::viewport(layout.pos.row = 1, layout.pos.col = 1))
+print(p2, vp = grid::viewport(layout.pos.row = 1, layout.pos.col = 2))
 ```
 
 ![Daily infections and unvaccinated versus vaccinated susceptible pool
 trajectories.](modifiers-and-pipelines_files/figure-html/vaccination-1.png)
-
-``` r
-
-par(old_par)
-```
 
 Vaccination shifts people into the lower-risk pool and reduces peak
 incidence by nearly half.
@@ -136,16 +172,42 @@ without_feedback <- cr_recurrence(
   kernel = gi, gain = rt2, history = seed2, coupling = K2,
   modifiers = list(deplete2, commute)
 )
+```
 
-plot(
-  days, without_feedback$values[1, ], type = "l", lwd = 2, lty = 2,
-  col = "grey45", xlab = "Day", ylab = "Town 1 infections"
-)
-lines(days, with_feedback$values[1, ], lwd = 2, col = "#1b6ca8")
-legend(
-  "topright", c("Depletion only", "With behavioural dampening"),
-  col = c("grey45", "#1b6ca8"), lty = c(2, 1), lwd = 2, bty = "n"
-)
+Click to expand for plot code
+
+``` r
+
+df_pipe <- data.frame(
+  day = days,
+  `Depletion only` = without_feedback$values[1, ],
+  `With behavioural dampening` = with_feedback$values[1, ],
+  check.names = FALSE
+) |>
+  pivot_longer(-day, names_to = "scenario", values_to = "infections")
+
+ggplot(
+  df_pipe,
+  aes(x = day, y = infections, colour = scenario, linetype = scenario)
+) +
+  geom_line(linewidth = 0.9) +
+  scale_colour_manual(
+    values = c(
+      "Depletion only" = "grey45",
+      "With behavioural dampening" = "#1b6ca8"
+    ),
+    name = NULL
+  ) +
+  scale_linetype_manual(
+    values = c(
+      "Depletion only" = "dashed",
+      "With behavioural dampening" = "solid"
+    ),
+    name = NULL
+  ) +
+  labs(x = "Day", y = "Town 1 infections") +
+  theme_minimal(base_size = 11) +
+  theme(legend.position = "top", panel.grid.minor = element_blank())
 ```
 
 ![Comparison of daily infections with and without recent-incidence

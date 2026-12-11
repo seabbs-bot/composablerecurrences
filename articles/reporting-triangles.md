@@ -9,6 +9,9 @@ yet been observed.
 ``` r
 
 library(composablerecurrences)
+library(dplyr)
+library(ggplot2)
+library(tidyr)
 ```
 
 ## Expected reporting triangles and right truncation
@@ -61,42 +64,68 @@ have not yet arrived. Comparing column sums of `tri_trunc` and
 `tri_full` shows the resulting right-truncation gap on recent onset
 days:
 
+Click to expand for plot code
+
 ``` r
 
 days <- seq_along(infections)
 lags <- seq_len(nrow(tri_trunc)) - 1L
-old_par <- par(mfrow = c(1, 2), mar = c(4, 3.8, 1.8, 0.8))
-image(
-  x = days, y = lags, z = t(tri_trunc),
-  col = hcl.colors(24, "YlGnBu", rev = TRUE),
-  xlab = "Onset day", ylab = "Reporting lag (days)",
-  main = "Day-14 triangle"
-)
-abline(a = 14.5, b = -1, lty = 2, lwd = 1.5, col = "#d95f02")
 
-plot(
-  days, colSums(tri_full), type = "b", pch = 16, lwd = 2, col = "#1b6ca8",
-  xlab = "Onset day", ylab = "Reported cases by onset day",
-  main = "Truncation by onset day"
-)
-lines(
-  days, colSums(tri_trunc), type = "b", pch = 1, lwd = 2, lty = 2,
-  col = "#d95f02"
-)
-legend(
-  "topleft", c("Eventual total", "Observed by day 14"),
-  col = c("#1b6ca8", "#d95f02"), lty = c(1, 2), pch = c(16, 1),
-  lwd = 2, bty = "n", cex = 0.85
-)
+df_heat <- expand.grid(lag = lags, day = days) |>
+  mutate(expected = as.vector(tri_trunc))
+
+p_heat <- ggplot(df_heat, aes(x = day, y = lag, fill = expected)) +
+  geom_tile() +
+  geom_abline(
+    intercept = 14.5, slope = -1,
+    linetype = "dashed", colour = "#d95f02", linewidth = 0.8
+  ) +
+  scale_fill_gradient(low = "#f7fbff", high = "#1b6ca8", name = "Cases") +
+  labs(title = "Day-14 triangle", x = "Onset day", y = "Reporting lag (days)") +
+  theme_minimal(base_size = 10) +
+  theme(legend.position = "bottom", panel.grid = element_blank())
+
+df_tot <- data.frame(
+  day = days,
+  `Eventual total` = colSums(tri_full),
+  `Observed by day 14` = colSums(tri_trunc),
+  check.names = FALSE
+) |>
+  pivot_longer(-day, names_to = "series", values_to = "cases")
+
+p_tot <- ggplot(
+  df_tot,
+  aes(x = day, y = cases, colour = series, linetype = series, shape = series)
+) +
+  geom_line(linewidth = 0.9) +
+  geom_point(size = 2) +
+  scale_colour_manual(
+    values = c("Eventual total" = "#1b6ca8", "Observed by day 14" = "#d95f02"),
+    name = NULL
+  ) +
+  scale_linetype_manual(
+    values = c("Eventual total" = "solid", "Observed by day 14" = "dashed"),
+    name = NULL
+  ) +
+  scale_shape_manual(
+    values = c("Eventual total" = 16, "Observed by day 14" = 1),
+    name = NULL
+  ) +
+  labs(
+    title = "Truncation by onset day",
+    x = "Onset day", y = "Reported cases"
+  ) +
+  theme_minimal(base_size = 10) +
+  theme(legend.position = "bottom", panel.grid.minor = element_blank())
+
+grid::grid.newpage()
+grid::pushViewport(grid::viewport(layout = grid::grid.layout(1, 2)))
+print(p_heat, vp = grid::viewport(layout.pos.row = 1, layout.pos.col = 1))
+print(p_tot, vp = grid::viewport(layout.pos.row = 1, layout.pos.col = 2))
 ```
 
 ![Day-14 reporting-triangle heatmap and eventual versus truncated onset
 totals.](reporting-triangles_files/figure-html/truncation-plot-1.png)
-
-``` r
-
-par(old_par)
-```
 
 ## Cutting observed reporting triangles to an assessment date
 
@@ -114,22 +143,46 @@ obs_full <- matrix(
   nrow = nrow(tri_full), ncol = ncol(tri_full)
 )
 obs_day12 <- cr_table_contributions(obs_full, stop = 12L)
+```
 
-plot(
-  days, colSums(obs_full), type = "b", pch = 16, lwd = 2, col = "#1b6ca8",
-  xlab = "Onset day", ylab = "Observed cases by onset",
-  main = "Replaying reporting status at day 12"
+Click to expand for plot code
+
+``` r
+
+df_cut <- bind_rows(
+  data.frame(day = days, cases = colSums(obs_full), status = "Complete sample"),
+  data.frame(
+    day = seq_len(ncol(obs_day12)),
+    cases = colSums(obs_day12),
+    status = "Cut at day 12"
+  )
 )
-lines(
-  seq_len(ncol(obs_day12)), colSums(obs_day12),
-  type = "b", pch = 1, lwd = 2, lty = 2, col = "#d95f02"
-)
-abline(v = 12, lty = 3, col = "grey55")
-legend(
-  "topleft", c("Complete sample", "Cut at day 12"),
-  col = c("#1b6ca8", "#d95f02"), lty = c(1, 2), pch = c(16, 1),
-  lwd = 2, bty = "n", cex = 0.85
-)
+
+ggplot(
+  df_cut,
+  aes(x = day, y = cases, colour = status, linetype = status, shape = status)
+) +
+  geom_line(linewidth = 0.9) +
+  geom_point(size = 2) +
+  geom_vline(xintercept = 12, linetype = "dotted", colour = "grey55") +
+  scale_colour_manual(
+    values = c("Complete sample" = "#1b6ca8", "Cut at day 12" = "#d95f02"),
+    name = NULL
+  ) +
+  scale_linetype_manual(
+    values = c("Complete sample" = "solid", "Cut at day 12" = "dashed"),
+    name = NULL
+  ) +
+  scale_shape_manual(
+    values = c("Complete sample" = 16, "Cut at day 12" = 1),
+    name = NULL
+  ) +
+  labs(
+    title = "Replaying reporting status at day 12",
+    x = "Onset day", y = "Observed cases by onset"
+  ) +
+  theme_minimal(base_size = 11) +
+  theme(legend.position = "top", panel.grid.minor = element_blank())
 ```
 
 ![Simulated eventual onset counts compared with an observed cut on day
@@ -144,7 +197,6 @@ T\\ matrix):
 
 ``` r
 
-# Delay shifts from slower to faster across the 14 onset days
 w_slow <- c(0.05, 0.15, 0.30, 0.30, 0.20)
 w_fast <- c(0.25, 0.40, 0.20, 0.10, 0.05)
 mix_seq <- seq(0, 1, length.out = 14)
@@ -154,44 +206,87 @@ k_cohort <- cr_kernel(w_mat, time_varying = TRUE, indexing = "primary")
 tri_cohort <- cr_contributions(
   infections, kernel = k_cohort, gain = 0.8, stop = 14L, indexing = "primary"
 )
+```
 
-old_par <- par(mfrow = c(1, 2), mar = c(4, 3.8, 1.8, 0.8))
-plot(
-  lags, w_slow, type = "b", pch = 1, lwd = 2, lty = 2, col = "#d95f02",
-  ylim = c(0, 0.45), xlab = "Reporting lag (days)", ylab = "Probability",
-  main = "Cohort delay shift"
-)
-lines(lags, w_fast, type = "b", pch = 16, lwd = 2, col = "#2a9d8f")
-legend(
-  "topright", c("Day 1 (slow)", "Day 14 (fast)"),
-  col = c("#d95f02", "#2a9d8f"), lty = c(2, 1), pch = c(1, 16),
-  lwd = 2, bty = "n", cex = 0.85
-)
+Click to expand for plot code
 
-plot(
-  days, colSums(tri_cohort), type = "b", pch = 16, lwd = 2, col = "#2a9d8f",
-  xlab = "Onset day", ylab = "Cases observed by day 14",
-  main = "Day-14 onset totals"
-)
-lines(
-  days, colSums(tri_trunc), type = "b", pch = 1, lwd = 2, lty = 2,
-  col = "#1b6ca8"
-)
-legend(
-  "topleft", c("Cohort-varying", "Constant delay"),
-  col = c("#2a9d8f", "#1b6ca8"), lty = c(1, 2), pch = c(16, 1),
-  lwd = 2, bty = "n", cex = 0.85
-)
+``` r
+
+df_pmf <- data.frame(
+  lag = lags,
+  `Day 1 (slow)` = w_slow,
+  `Day 14 (fast)` = w_fast,
+  check.names = FALSE
+) |>
+  pivot_longer(-lag, names_to = "cohort", values_to = "prob")
+
+p_pmf <- ggplot(
+  df_pmf,
+  aes(x = lag, y = prob, colour = cohort, linetype = cohort, shape = cohort)
+) +
+  geom_line(linewidth = 0.9) +
+  geom_point(size = 2) +
+  scale_colour_manual(
+    values = c("Day 1 (slow)" = "#d95f02", "Day 14 (fast)" = "#2a9d8f"),
+    name = NULL
+  ) +
+  scale_linetype_manual(
+    values = c("Day 1 (slow)" = "dashed", "Day 14 (fast)" = "solid"),
+    name = NULL
+  ) +
+  scale_shape_manual(
+    values = c("Day 1 (slow)" = 1, "Day 14 (fast)" = 16),
+    name = NULL
+  ) +
+  labs(
+    title = "Cohort delay shift",
+    x = "Reporting lag (days)", y = "Probability"
+  ) +
+  theme_minimal(base_size = 10) +
+  theme(legend.position = "bottom", panel.grid.minor = element_blank())
+
+df_cmp <- data.frame(
+  day = days,
+  `Cohort-varying` = colSums(tri_cohort),
+  `Constant delay` = colSums(tri_trunc),
+  check.names = FALSE
+) |>
+  pivot_longer(-day, names_to = "model", values_to = "cases")
+
+p_cmp <- ggplot(
+  df_cmp,
+  aes(x = day, y = cases, colour = model, linetype = model, shape = model)
+) +
+  geom_line(linewidth = 0.9) +
+  geom_point(size = 2) +
+  scale_colour_manual(
+    values = c("Cohort-varying" = "#2a9d8f", "Constant delay" = "#1b6ca8"),
+    name = NULL
+  ) +
+  scale_linetype_manual(
+    values = c("Cohort-varying" = "solid", "Constant delay" = "dashed"),
+    name = NULL
+  ) +
+  scale_shape_manual(
+    values = c("Cohort-varying" = 16, "Constant delay" = 1),
+    name = NULL
+  ) +
+  labs(
+    title = "Day-14 onset totals",
+    x = "Onset day", y = "Cases observed by day 14"
+  ) +
+  theme_minimal(base_size = 10) +
+  theme(legend.position = "bottom", panel.grid.minor = element_blank())
+
+grid::grid.newpage()
+grid::pushViewport(grid::viewport(layout = grid::grid.layout(1, 2)))
+print(p_pmf, vp = grid::viewport(layout.pos.row = 1, layout.pos.col = 1))
+print(p_cmp, vp = grid::viewport(layout.pos.row = 1, layout.pos.col = 2))
 ```
 
 ![Early slow versus late fast delay distributions and day-14 onset
 totals under cohort-varying versus constant
 delays.](reporting-triangles_files/figure-html/cohort-delay-1.png)
-
-``` r
-
-par(old_par)
-```
 
 ## Forward-reading transposed convolutions
 
@@ -209,20 +304,47 @@ a <- seq(1, 14)
 fwd <- cr_convolve(infections, kernel = delay)
 adj <- cr_convolve(a, kernel = delay, transpose = TRUE)
 stopifnot(abs(sum(a * fwd) - sum(adj * infections)) < 1e-10)
-
-plot(
-  days, adj, type = "b", pch = 16, lwd = 2, col = "#1b6ca8",
-  ylim = c(0, max(a, adj)), xlab = "Day", ylab = "Weight",
-  main = "Adjoint maps report-day weights back to onset"
-)
-lines(days, a, lwd = 2, lty = 2, col = "grey45")
-legend(
-  "topleft", c("Report-day weight a_t", "Adjoint K^T a by onset"),
-  col = c("grey45", "#1b6ca8"), lty = c(2, 1), pch = c(NA, 16),
-  lwd = 2, bty = "n", cex = 0.85
-)
 ```
 
-![Forward convolved report profile and backward-reading adjoint weights
-mapped onto onset
+Click to expand for plot code
+
+``` r
+
+df_adj <- data.frame(
+  day = days,
+  `Report-day weight a_t` = a,
+  `Adjoint K^T a by onset` = adj,
+  check.names = FALSE
+) |>
+  pivot_longer(-day, names_to = "series", values_to = "weight")
+
+ggplot(
+  df_adj,
+  aes(x = day, y = weight, colour = series, linetype = series)
+) +
+  geom_line(linewidth = 0.9) +
+  scale_colour_manual(
+    values = c(
+      "Report-day weight a_t" = "grey45",
+      "Adjoint K^T a by onset" = "#1b6ca8"
+    ),
+    name = NULL
+  ) +
+  scale_linetype_manual(
+    values = c(
+      "Report-day weight a_t" = "dashed",
+      "Adjoint K^T a by onset" = "solid"
+    ),
+    name = NULL
+  ) +
+  labs(
+    title = "Adjoint maps report-day weights back to onset",
+    x = "Day", y = "Weight"
+  ) +
+  theme_minimal(base_size = 11) +
+  theme(legend.position = "top", panel.grid.minor = element_blank())
+```
+
+![Forward report-day weights and backward-reading adjoint weights mapped
+onto onset
 days.](reporting-triangles_files/figure-html/transpose-identity-1.png)
