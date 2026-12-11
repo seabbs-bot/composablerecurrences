@@ -10,20 +10,40 @@ vignette: >
 ---
 
 ```{r, include = FALSE}
+has_docs_pkgs <- composablerecurrences::cr_has_lib() &&
+  requireNamespace("ggplot2", quietly = TRUE) &&
+  requireNamespace("dplyr", quietly = TRUE) &&
+  requireNamespace("tidyr", quietly = TRUE)
+
 knitr::opts_chunk$set(
   collapse = TRUE,
   comment = "#>",
   fig.width = 6.8,
-  fig.height = 3.2,
-  eval = composablerecurrences::cr_has_lib()
+  fig.height = 3.4,
+  eval = has_docs_pkgs
 )
+
+default_source_hook <- knitr::knit_hooks$get("source")
+knitr::knit_hooks$set(source = function(x, options) {
+  out <- default_source_hook(x, options)
+  if (!is.null(options$details)) {
+    return(paste0(
+      "\n<details><summary>", options$details, "</summary>\n\n",
+      out, "\n\n</details>\n"
+    ))
+  }
+  return(out)
+})
 ```
 
 `cr_recurrence()` composes ordered step modifiers at each time step without rewriting the underlying renewal loop.
 Each modifier transforms the step demand $v_{t,i}$ and updates any internal compartment state it owns.
 
-```{r setup}
+```{r setup, message = FALSE}
 library(composablerecurrences)
+library(dplyr)
+library(ggplot2)
+library(tidyr)
 ```
 
 ## Multi-pool vaccination and waning immunity
@@ -47,7 +67,7 @@ $$
 
 Setting `return_trace = TRUE` records the end-of-step pool counts in `res$trace`.
 
-```{r vaccination, fig.alt = "Daily infections and unvaccinated versus vaccinated susceptible pool trajectories."}
+```{r vaccination-run}
 gi <- c(0.10, 0.25, 0.35, 0.20, 0.10)
 n_days <- 80L
 pop <- 50000
@@ -77,29 +97,63 @@ run_base <- cr_recurrence(
   kernel = gi, gain = rt, history = seed,
   modifiers = list(no_vax_mod)
 )
+```
 
+```{r vaccination, details = "Click to expand for plot code", fig.alt = "Daily infections and unvaccinated versus vaccinated susceptible pool trajectories."}
 days <- seq_len(n_days)
-old_par <- par(mfrow = c(1, 2), mar = c(4, 3.8, 1.5, 0.8))
-plot(
-  days, run_base$values[1, ], type = "l", lwd = 2, col = "grey45", lty = 2,
-  xlab = "Day", ylab = "Daily infections"
-)
-lines(days, run_vax$values[1, ], lwd = 2, col = "#1b6ca8")
-legend(
-  "topright", c("No vaccination", "Vaccination + waning"),
-  col = c("grey45", "#1b6ca8"), lty = c(2, 1), lwd = 2, bty = "n", cex = 0.85
-)
+df_inf <- data.frame(
+  day = days,
+  `No vaccination` = run_base$values[1, ],
+  `Vaccination + waning` = run_vax$values[1, ],
+  check.names = FALSE
+) |>
+  pivot_longer(-day, names_to = "series", values_to = "value")
 
-plot(
-  days, run_vax$trace[1, ] / 1000, type = "l", lwd = 2, col = "#d95f02",
-  ylim = c(0, 50), xlab = "Day", ylab = "Pool size (thousands)"
-)
-lines(days, run_vax$trace[2, ] / 1000, lwd = 2, col = "#2a9d8f")
-legend(
-  "right", c("Pool 1 (unvaccinated)", "Pool 2 (vaccinated)"),
-  col = c("#d95f02", "#2a9d8f"), lwd = 2, bty = "n", cex = 0.85
-)
-par(old_par)
+p1 <- ggplot(
+  df_inf,
+  aes(x = day, y = value, colour = series, linetype = series)
+) +
+  geom_line(linewidth = 0.9) +
+  scale_colour_manual(
+    values = c(
+      "No vaccination" = "grey45",
+      "Vaccination + waning" = "#1b6ca8"
+    ),
+    name = NULL
+  ) +
+  scale_linetype_manual(
+    values = c("No vaccination" = "dashed", "Vaccination + waning" = "solid"),
+    name = NULL
+  ) +
+  labs(title = "Daily infections", x = "Day", y = "Infections") +
+  theme_minimal(base_size = 10) +
+  theme(legend.position = "bottom", panel.grid.minor = element_blank())
+
+df_pools <- data.frame(
+  day = days,
+  `Pool 1 (unvaccinated)` = run_vax$trace[1, ] / 1000,
+  `Pool 2 (vaccinated)` = run_vax$trace[2, ] / 1000,
+  check.names = FALSE
+) |>
+  pivot_longer(-day, names_to = "pool", values_to = "thousands")
+
+p2 <- ggplot(df_pools, aes(x = day, y = thousands, colour = pool)) +
+  geom_line(linewidth = 0.9) +
+  scale_colour_manual(
+    values = c(
+      "Pool 1 (unvaccinated)" = "#d95f02",
+      "Pool 2 (vaccinated)" = "#2a9d8f"
+    ),
+    name = NULL
+  ) +
+  labs(title = "Susceptible pools", x = "Day", y = "Pool size (thousands)") +
+  theme_minimal(base_size = 10) +
+  theme(legend.position = "bottom", panel.grid.minor = element_blank())
+
+grid::grid.newpage()
+grid::pushViewport(grid::viewport(layout = grid::grid.layout(1, 2)))
+print(p1, vp = grid::viewport(layout.pos.row = 1, layout.pos.col = 1))
+print(p2, vp = grid::viewport(layout.pos.row = 1, layout.pos.col = 2))
 ```
 
 Vaccination shifts people into the lower-risk pool and reduces peak incidence by nearly half.
@@ -116,7 +170,7 @@ Here we combine three stages across two towns:
 2. `cr_mod_depletion()` draws infections from each town's susceptible pool.
 3. `cr_mod_redistribute()` reallocates a small commuting share of newly infected cases between towns after depletion.
 
-```{r pipeline, fig.alt = "Comparison of daily infections with and without recent-incidence behavioural dampening."}
+```{r pipeline-run}
 pop2 <- c(40000, 25000)
 K2 <- cr_mixing_matrix(
   2L, mixing = "assortative", epsilon = 0.04, weights = pop2
@@ -138,16 +192,39 @@ without_feedback <- cr_recurrence(
   kernel = gi, gain = rt2, history = seed2, coupling = K2,
   modifiers = list(deplete2, commute)
 )
+```
 
-plot(
-  days, without_feedback$values[1, ], type = "l", lwd = 2, lty = 2,
-  col = "grey45", xlab = "Day", ylab = "Town 1 infections"
-)
-lines(days, with_feedback$values[1, ], lwd = 2, col = "#1b6ca8")
-legend(
-  "topright", c("Depletion only", "With behavioural dampening"),
-  col = c("grey45", "#1b6ca8"), lty = c(2, 1), lwd = 2, bty = "n"
-)
+```{r pipeline, details = "Click to expand for plot code", fig.alt = "Comparison of daily infections with and without recent-incidence behavioural dampening."}
+df_pipe <- data.frame(
+  day = days,
+  `Depletion only` = without_feedback$values[1, ],
+  `With behavioural dampening` = with_feedback$values[1, ],
+  check.names = FALSE
+) |>
+  pivot_longer(-day, names_to = "scenario", values_to = "infections")
+
+ggplot(
+  df_pipe,
+  aes(x = day, y = infections, colour = scenario, linetype = scenario)
+) +
+  geom_line(linewidth = 0.9) +
+  scale_colour_manual(
+    values = c(
+      "Depletion only" = "grey45",
+      "With behavioural dampening" = "#1b6ca8"
+    ),
+    name = NULL
+  ) +
+  scale_linetype_manual(
+    values = c(
+      "Depletion only" = "dashed",
+      "With behavioural dampening" = "solid"
+    ),
+    name = NULL
+  ) +
+  labs(x = "Day", y = "Town 1 infections") +
+  theme_minimal(base_size = 11) +
+  theme(legend.position = "top", panel.grid.minor = element_blank())
 ```
 
 Behavioural dampening flattens the epidemic wave into a lower, broader plateau while preserving composable state tracking for `cr_recurrence()` and `cr_step_particles()`.

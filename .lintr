@@ -12,6 +12,7 @@ linters: all_linters(
     cyclocomp_linter(25L)
   )
 exclusions: list(
+    "data-raw",
     "inst",
     "tools",
     "vignettes",

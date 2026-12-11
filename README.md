@@ -39,7 +39,10 @@ Once published on R-universe, binary builds install directly with `install.packa
 ``` r
 install.packages(
   "composablerecurrences",
-  repos = c("https://seabbs-bot.r-universe.dev", "https://cloud.r-project.org")
+  repos = c(
+    "https://seabbs-bot.r-universe.dev",
+    "https://cloud.r-project.org"
+  )
 )
 ```
 
@@ -58,8 +61,18 @@ C_{t,i} &= \rho \sum_{l=0}^{L_w - 1} w_l \, I_{t-l,i},
 where $I_{t,i}$ is daily infections in town $i$, $S_{t,i}$ is the remaining susceptible pool starting at $N_i$, and $C_{t,i}$ is expected reports with ascertainment $\rho = 0.4$.
 Town A starts with 10 infections per day on each of the six days before day 1, and towns B and C start at zero.
 
+<details>
+
+<summary>
+
+Click to expand for spatial coupling and parameter setup
+</summary>
+
 ``` r
 library(composablerecurrences)
+library(dplyr)
+library(ggplot2)
+library(tidyr)
 
 gi <- c(0.05, 0.20, 0.30, 0.25, 0.12, 0.08)
 delay <- c(0.00, 0.10, 0.25, 0.30, 0.20, 0.10, 0.05)
@@ -74,36 +87,66 @@ rt <- matrix(
   1.8 - pmin(pmax((days - 50) / 6, 0), 1),
   nrow = 3, ncol = 75, byrow = TRUE
 )
+```
 
+</details>
+
+``` r
 sim <- cr_recurrence_depletion(
   gi = gi, rt = rt, population = pop, history = seed, coupling = K
 )
 reports <- cr_convolve(sim$values, kernel = delay, gain = 0.4, history = seed)
-
-old_par <- par(mfrow = c(1, 3), mar = c(3.8, 3.6, 2.0, 0.8))
-cols <- c("#1b6ca8", "#d95f02", "#2a9d8f")
-towns <- c("Town A", "Town B", "Town C")
-for (i in 1:3) {
-  plot(
-    days, sim$values[i, ], type = "l", lwd = 2, col = cols[1],
-    xlab = "Day", ylab = if (i == 1) "Daily count" else "", main = towns[i]
-  )
-  lines(days, reports[i, ], lwd = 2, lty = 2, col = cols[2])
-  abline(v = c(50, 56), lty = 3, col = "grey60")
-}
-legend(
-  "topright", legend = c("Infections", "Reports"),
-  col = cols[1:2], lty = c(1, 2), lwd = 2, bty = "n", cex = 0.85
-)
 ```
+
+<details>
+
+<summary>
+
+Click to expand for plot code
+</summary>
+
+``` r
+towns <- c("Town A", "Town B", "Town C")
+df_sim <- expand.grid(town = towns, day = days) |>
+  mutate(
+    Infections = as.vector(sim$values),
+    Reports = as.vector(reports)
+  ) |>
+  pivot_longer(
+    c("Infections", "Reports"),
+    names_to = "series",
+    values_to = "count"
+  )
+
+ggplot(df_sim, aes(x = day, y = count, colour = series, linetype = series)) +
+  geom_line(linewidth = 0.85) +
+  geom_vline(xintercept = c(50, 56), linetype = "dotted", colour = "grey55") +
+  facet_wrap(~town, scales = "free_y") +
+  scale_colour_manual(
+    values = c("Infections" = "#1b6ca8", "Reports" = "#d95f02"),
+    name = NULL
+  ) +
+  scale_linetype_manual(
+    values = c("Infections" = "solid", "Reports" = "dashed"),
+    name = NULL
+  ) +
+  labs(x = "Day", y = "Daily count") +
+  theme_minimal(base_size = 11) +
+  theme(legend.position = "top", panel.grid.minor = element_blank())
+```
+
+</details>
 
 <img src="man/figures/README-three-towns-1.png" alt="Daily infections and delayed reports across three coupled towns with an intervention between days 50 and 56." width="100%" />
 
-``` r
-par(old_par)
-```
-
 Given right-truncated reporting-triangle observations up to an assessment day, `cr_smc()` jointly filters latent $R_{t,i}$ and nowcasts unreported delayed cases:
+
+<details>
+
+<summary>
+
+Click to expand for reporting-triangle simulation
+</summary>
 
 ``` r
 set.seed(42)
@@ -120,7 +163,11 @@ obs_full <- array(
   dim = dim(exp_full)
 )
 obs_tri <- cr_table_contributions(obs_full, stop = 40L)
+```
 
+</details>
+
+``` r
 fit <- cr_smc(
   observations = obs_tri,
   gi = gi,
@@ -135,54 +182,103 @@ fit <- cr_smc(
   history = seed,
   nowcast_draws = 80L
 )
-
-d40 <- 1:40
-rt_a <- subset(as.data.frame(fit, variable = "rt"), stratum == 1)
-nc_a <- subset(as.data.frame(fit, variable = "nowcast"), stratum == 1)
-obs_a <- colSums(obs_tri[1, , ])
-ev_a <- colSums(exp_full[1, , ])
-
-old_par <- par(mfrow = c(1, 2), mar = c(3.8, 3.8, 2.0, 0.8))
-plot(
-  d40, rt_a$q50, type = "l", lwd = 2, col = cols[1],
-  ylim = c(0.8, 2.2), xlab = "Day", ylab = expression(R[t]),
-  main = "Town A: filtered R_t"
-)
-polygon(
-  c(d40, rev(d40)), c(rt_a$q5, rev(rt_a$q95)),
-  col = adjustcolor(cols[1], alpha.f = 0.2), border = NA
-)
-lines(d40, rt[1, d40], lwd = 2, lty = 2, col = cols[2])
-legend(
-  "bottomleft", c("Posterior (90% CrI)", "True R_t"),
-  col = cols[1:2], lty = c(1, 2), lwd = 2, bty = "n", cex = 0.85
-)
-
-plot(
-  d40, nc_a$q50, type = "l", lwd = 2, col = cols[1],
-  ylim = c(0, max(nc_a$q95, ev_a) * 1.05),
-  xlab = "Onset day", ylab = "Cases by onset",
-  main = "Town A: day-40 nowcast"
-)
-polygon(
-  c(d40, rev(d40)), c(nc_a$q5, rev(nc_a$q95)),
-  col = adjustcolor(cols[1], alpha.f = 0.2), border = NA
-)
-lines(d40, ev_a, lwd = 2, col = cols[3])
-points(d40, obs_a, pch = 1, cex = 0.75, col = cols[2])
-legend(
-  "topleft", c("Nowcast (90% CrI)", "Expected", "Truncated"),
-  col = c(cols[1], cols[3], cols[2]),
-  lty = c(1, 1, NA), pch = c(NA, NA, 1), lwd = c(2, 2, NA),
-  bty = "n", cex = 0.85
-)
 ```
+
+<details>
+
+<summary>
+
+Click to expand for plot code
+</summary>
+
+``` r
+rt_a <- as.data.frame(fit, variable = "rt") |>
+  filter(stratum == 1L) |>
+  mutate(panel = "Town A: filtered R_t", truth = rt[1, time])
+
+nc_a <- as.data.frame(fit, variable = "nowcast") |>
+  filter(stratum == 1L) |>
+  mutate(
+    panel = "Town A: day-40 nowcast",
+    expected = colSums(exp_full[1, , ]),
+    truncated = colSums(obs_tri[1, , ])
+  )
+
+p_rt <- ggplot(rt_a, aes(x = time)) +
+  geom_ribbon(
+    aes(ymin = q5, ymax = q95, fill = "Posterior (90% CrI)"),
+    alpha = 0.2
+  ) +
+  geom_line(
+    aes(y = q50, colour = "Posterior (90% CrI)"),
+    linewidth = 0.9
+  ) +
+  geom_line(
+    aes(y = truth, colour = "True R_t"),
+    linewidth = 0.9, linetype = "dashed"
+  ) +
+  scale_colour_manual(
+    values = c("Posterior (90% CrI)" = "#1b6ca8", "True R_t" = "#d95f02"),
+    name = NULL
+  ) +
+  scale_fill_manual(
+    values = c("Posterior (90% CrI)" = "#1b6ca8"),
+    guide = "none"
+  ) +
+  guides(colour = guide_legend(nrow = 2)) +
+  labs(title = "Town A: filtered R_t", x = "Day", y = expression(R[t])) +
+  theme_minimal(base_size = 11) +
+  theme(legend.position = "bottom", panel.grid.minor = element_blank())
+
+p_nc <- ggplot(nc_a, aes(x = time)) +
+  geom_ribbon(
+    aes(ymin = q5, ymax = q95, fill = "Nowcast (90% CrI)"),
+    alpha = 0.2
+  ) +
+  geom_line(
+    aes(y = q50, colour = "Nowcast (90% CrI)"),
+    linewidth = 0.9
+  ) +
+  geom_line(aes(y = expected, colour = "Expected"), linewidth = 0.85) +
+  geom_point(aes(y = truncated, colour = "Truncated"), shape = 1, size = 1.6) +
+  scale_colour_manual(
+    values = c(
+      "Nowcast (90% CrI)" = "#1b6ca8",
+      "Expected" = "#2a9d8f",
+      "Truncated" = "#d95f02"
+    ),
+    name = NULL
+  ) +
+  scale_fill_manual(
+    values = c("Nowcast (90% CrI)" = "#1b6ca8"),
+    guide = "none"
+  ) +
+  guides(colour = guide_legend(nrow = 2)) +
+  labs(
+    title = "Town A: day-40 nowcast",
+    x = "Onset day", y = "Cases by onset"
+  ) +
+  theme_minimal(base_size = 11) +
+  theme(legend.position = "bottom", panel.grid.minor = element_blank())
+
+grid::grid.newpage()
+grid::pushViewport(grid::viewport(layout = grid::grid.layout(1, 2)))
+print(p_rt, vp = grid::viewport(layout.pos.row = 1, layout.pos.col = 1))
+print(p_nc, vp = grid::viewport(layout.pos.row = 1, layout.pos.col = 2))
+```
+
+</details>
 
 <img src="man/figures/README-smc-preview-1.png" alt="Posterior Town A reproduction number and right-truncated nowcast at day 40." width="100%" />
 
-``` r
-par(old_par)
-```
+## Online updating in real time
+
+`cr_smc2()` learns static hyperparameters and initialises the particle ensemble, and `cr_update()` advances it step by step as new batches of case reports arrive without refitting historical days:
+
+<figure>
+<img src="man/figures/realtime-smc2.gif" alt="Online SMC2 updating across arriving case batches" />
+<figcaption aria-hidden="true">Online SMC2 updating across arriving case batches</figcaption>
+</figure>
 
 ## Where to learn more
 
@@ -190,6 +286,8 @@ par(old_par)
 - `vignette("modifiers-and-pipelines")` adds multi-pool vaccination, waning immunity, behavioural feedback, and post-draw movement modifiers.
 - `vignette("reporting-triangles")` covers onset-by-delay reporting triangles, right truncation, cohort-varying delays, and transposed convolutions.
 - `vignette("realtime-smc")` demonstrates multi-location $R_t$ filtering, right-truncated reporting-triangle nowcasting, online updates with `cr_update()`, and hyperparameter estimation with `cr_smc2()`.
+- `vignette("benchmarks")` benchmarks `composablerecurrences` operators against pure R and `stats::convolve()`.
+- `vignette("comparing-with-epinow2")` compares `composablerecurrences` with `EpiNow2`.
 
 ## Contributing
 

@@ -3,7 +3,9 @@ CMD
 Codecov
 Composable
 ComposableRecurrences
+EpiNow
 Euler
+HMC
 Hastings
 Julia
 Lifecycle
@@ -51,6 +53,8 @@ resampling
 rownames
 sim
 smc
+speedup
+speedups
 stratum
 sublinear
 undepleted
