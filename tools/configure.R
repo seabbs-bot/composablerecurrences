@@ -107,17 +107,81 @@ if (identical(tolower(Sys.getenv("COMPOSABLERECURRENCES_OFFLINE")), "true")) {
   quit(save = "no", status = 0L)
 }
 
+.release_sha256 <- list(
+  "linux-x86_64" = "",
+  "linux-aarch64" = "",
+  "macos-aarch64" = "",
+  "windows-x86_64" = ""
+)
+
+.compute_sha256 <- function(path) {
+  ns <- asNamespace("tools")
+  if (exists("sha256sum", envir = ns, inherits = FALSE)) {
+    fn <- get("sha256sum", envir = ns, inherits = FALSE)
+    res <- tryCatch(fn(path), error = function(e) NULL)
+    if (is.character(res) && length(res) >= 1L && nzchar(res[[1L]])) {
+      return(tolower(trimws(res[[1L]])))
+    }
+  }
+  shasum_bin <- Sys.which("shasum")
+  if (nzchar(shasum_bin)) {
+    out <- tryCatch(
+      system2(shasum_bin, c("-a", "256", shQuote(path)), stdout = TRUE, stderr = FALSE),
+      error = function(e) character()
+    )
+    if (length(out) >= 1L) {
+      return(tolower(sub("\\s+.*$", "", trimws(out[[1L]]))))
+    }
+  }
+  sha256sum_bin <- Sys.which("sha256sum")
+  if (nzchar(sha256sum_bin)) {
+    out <- tryCatch(
+      system2(sha256sum_bin, shQuote(path), stdout = TRUE, stderr = FALSE),
+      error = function(e) character()
+    )
+    if (length(out) >= 1L) {
+      return(tolower(sub("\\s+.*$", "", trimws(out[[1L]]))))
+    }
+  }
+  return(NULL)
+}
+
+.verify_release_sha256 <- function(archive_path, target, expected_sha) {
+  if (is.null(expected_sha) || !nzchar(expected_sha)) {
+    return(invisible(TRUE))
+  }
+  actual <- .compute_sha256(archive_path)
+  if (is.null(actual)) {
+    message(
+      "composablerecurrences: no SHA-256 tool available; skipping digest check"
+    )
+    return(invisible(TRUE))
+  }
+  if (!identical(tolower(actual), tolower(expected_sha))) {
+    stop(
+      sprintf(
+        "SHA-256 mismatch for %s: expected %s, got %s",
+        target, expected_sha, actual
+      ),
+      call. = FALSE
+    )
+  }
+  message("composablerecurrences: verified SHA-256 for ", target)
+  return(invisible(TRUE))
+}
+
 if (!is.null(target)) {
   ext <- if (target == "windows-x86_64") "zip" else "tar.gz"
   asset <- sprintf("libcomposablerecurrences-%s.%s", target, ext)
-  tag <- Sys.getenv("COMPOSABLERECURRENCES_CLIB_TAG", unset = "clib-v0.1.0")
+  tag <- Sys.getenv("COMPOSABLERECURRENCES_CLIB_TAG", unset = "clib-v0.2.0")
   custom_base <- Sys.getenv("COMPOSABLERECURRENCES_RELEASE_BASE", unset = "")
+  default_base <- sprintf(
+    "https://github.com/seabbs-bot/composablerecurrences/releases/download/%s",
+    tag
+  )
   bases <- c(
     if (nzchar(custom_base)) custom_base,
-    sprintf(
-      "https://github.com/seabbs-bot/composablerecurrences/releases/download/%s",
-      tag
-    ),
+    default_base,
     "https://github.com/EpiAware/ComposableRecurrences.jl/releases/latest/download"
   )
   tmp_archive <- tempfile(fileext = paste0(".", ext))
@@ -139,6 +203,10 @@ if (!is.null(target)) {
     }, error = function(e) FALSE)
     if (isTRUE(ok)) {
       message("composablerecurrences: downloaded ", url)
+      if (!nzchar(custom_base) && identical(tag, "clib-v0.2.0") &&
+          identical(b, default_base)) {
+        .verify_release_sha256(tmp_archive, target, .release_sha256[[target]])
+      }
       extracted <- tryCatch({
         if (ext == "zip") {
           utils::unzip(tmp_archive, exdir = tmp_unpack)

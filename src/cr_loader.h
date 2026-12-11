@@ -51,6 +51,15 @@ typedef int32_t (*cr_growth_fn)(
     double *, double *, double *, const double *, int32_t, const double *,
     const double *, double, int32_t, int32_t
 );
+typedef int32_t (*cr_compose_delays_fn)(
+    double *, const double *, const int32_t *, int32_t, int32_t
+);
+typedef int32_t (*cr_smc_run_fn)(
+    const cr_smc_spec_t *, cr_smc_out_t *
+);
+typedef int32_t (*cr_smc2_run_fn)(
+    const cr_smc2_spec_t *, cr_smc2_out_t *
+);
 
 typedef struct {
   int loaded;
@@ -65,6 +74,9 @@ typedef struct {
   cr_table_contributions_fn table_contributions;
   cr_window_sums_fn window_sums;
   cr_growth_fn growth;
+  cr_compose_delays_fn compose_delays;
+  cr_smc_run_fn smc_run;
+  cr_smc2_run_fn smc2_run;
 } cr_api_table_t;
 
 const cr_api_table_t *cr_require_api(void);
@@ -120,6 +132,7 @@ SEXP c_cr_growth(
     SEXP s_gi, SEXP s_coup, SEXP s_gain, SEXP s_scale, SEXP s_nhist,
     SEXP s_strata
 );
+SEXP c_cr_compose_delays(SEXP s_delays, SEXP s_strata);
 SEXP c_cr_smc_run(SEXP s_cfg);
 SEXP c_cr_smc2_run(SEXP s_cfg);
 
