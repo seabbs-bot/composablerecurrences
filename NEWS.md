@@ -1,3 +1,12 @@
+# composablerecurrences 0.1.0.9000
+
+* Moved the entire Negative Binomial SMC and SMC2 engine into trimmed Julia (`libcomposablerecurrences` ABI v2 via `clib-v0.2.0`), reducing `src/cr_smc.c` to a thin `.Call` forwarder.
+* Enforced strictly Negative Binomial observation likelihoods (`dispersion > 0`) across `cr_smc()` and `cr_smc2()`.
+* Added `cr_compose_delays()` and `EpiNow2`-style multi-stage delay chains via `delay = list(...)`.
+* Added daily-case right-truncation PMF nowcasting (`truncation`) and general AR(`p`) latent `log R_t` persistence (`phi` vector in `cr_smc()`, `ar_order` in `cr_smc2()`).
+* Added fixed (`dow_effect`, `start_dow`) and joint Bayesian (`week_effect`, `week_length`, `dow_prior_sd`) day-of-week multipliers.
+* Added weighted empirical-covariance random-walk (`"rw_cov"`), Chopin independent Gaussian (`"independent"`), and diagonal (`"rw_diag"`) PMMH proposals in `cr_smc2()`.
+
 # composablerecurrences 0.0.0.1000
 
 We are pleased to announce the initial release of `composablerecurrences`, bringing compiled discrete-time epidemic recurrences, reporting triangles, and a real-time sequential Monte Carlo taster (`cr_smc()`, `cr_update()`, and `cr_smc2()`) to R with zero post-install setup.

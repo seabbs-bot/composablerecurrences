@@ -38,11 +38,11 @@ knitr::knit_hooks$set(source = function(x, options) {
 })
 ```
 
-`composablerecurrences` provides fast discrete-time epidemiological recurrences, delay convolutions, reporting-triangle nowcasting, and sequential Monte Carlo (`SMC` and `SMC2`) backed by compiled C and trimmed Julia via [`ComposableRecurrences.jl`](https://composablerecurrences.epiaware.org).
+`composablerecurrences` provides fast discrete-time epidemiological recurrences, delay convolutions, reporting-triangle nowcasting, and sequential Monte Carlo (`SMC` and `SMC2`) backed by trimmed Julia via [`ComposableRecurrences.jl`](https://composablerecurrences.epiaware.org).
 Because `libcomposablerecurrences` is staged during package installation, `library(composablerecurrences)` works immediately without a separate Julia installation.
-This R package exposes the core C ABI operators and a lightweight C `SMC` and `SMC2` taster.
+This R package exposes the core C ABI operators and a trimmed-Julia `SMC` and `SMC2` engine through thin `.Call` wrappers.
 For custom Julia modifiers and couplings, automatic differentiation, GPU or Reactant execution, and `Turing.jl` or [`EpiAware`](https://epiaware.org) integration, use [`ComposableRecurrences.jl`](https://composablerecurrences.epiaware.org) directly.
-A companion Python package is available at [`composablerecurrences-py`](https://seabbs-bot.github.io/composablerecurrences-py/).
+A companion Python package is available at [`composablerecurrences-py`](https://seabbs.github.io/composablerecurrences-py/).
 
 In this quick-start guide, we introduce the core ideas behind renewal and reporting-delay models.
 We simulate a right-truncated two-stratum outbreak and fit both a naive partial-count filter and a triangle-aware `cr_smc2()` model.
@@ -189,7 +189,7 @@ fit_naive <- cr_smc(
 
 ## Fit a model accounting for right truncation {#truncation}
 
-When passing `tri_day28` with `obs_type = "triangle"`, `cr_smc2()` evaluates a Negative Binomial likelihood by default over reported cells `s + l <= T` (set `dispersion` to `0` for Poisson).
+When passing `tri_day28` with `obs_type = "triangle"`, `cr_smc2()` evaluates a Negative Binomial likelihood (`dispersion > 0`) over reported cells `s + l <= T`.
 At the same time it estimates $\theta = (\sigma_{\text{global}}, \sigma_{\text{local}}, \phi, \text{dispersion})$, adapts the inner particle count up to `max_particles` when rejuvenation acceptance drops below `min_accept_rate`, and draws completed nowcasts.
 
 ```{r fit-triangle}
@@ -277,7 +277,11 @@ new_inf <- cr_recurrence_simple(
   coupling = mix
 )
 new_obs <- matrix(
-  stats::rpois(4L, cr_convolve(cbind(inf_true, new_inf), delay)[, 29:30]),
+  stats::rnbinom(
+    4L,
+    mu = cr_convolve(cbind(inf_true, new_inf), delay)[, 29:30],
+    size = 15
+  ),
   nrow = 2L
 )
 
@@ -292,4 +296,4 @@ fit_day30$n_times
 - Run adaptive online updating and inspect animated `cr_smc2()` nowcasts in `vignette("realtime-smc")`.
 - Compare compiled speed against pure-R loops in `vignette("benchmarks")` and against Stan/EpiNow2 workflows in `vignette("comparing-with-epinow2")`.
 - Use [`ComposableRecurrences.jl`](https://composablerecurrences.epiaware.org) in Julia for full flexibility across custom modifiers, couplings, automatic differentiation, GPU or Reactant execution, and `Turing.jl` or [`EpiAware`](https://epiaware.org) models.
-- Use [`composablerecurrences-py`](https://seabbs-bot.github.io/composablerecurrences-py/) for the companion Python package.
+- Use [`composablerecurrences-py`](https://seabbs.github.io/composablerecurrences-py/) for the companion Python package.

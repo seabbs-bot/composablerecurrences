@@ -36,8 +36,8 @@ knitr::knit_hooks$set(source = function(x, options) {
 })
 ```
 
-`composablerecurrences` includes a built-in C sequential Monte Carlo taster (`cr_smc()`, `cr_update()`, and `cr_smc2()`) layered on its batched particle stepper (`cr_step_particles()`) for coupled multi-strata $R_{k,t}$ estimation and right-truncated reporting-triangle nowcasting.
-Whereas full stand-alone SMC2 tooling belongs in a dedicated inference package, this taster demonstrates fast online filtering and adaptive hyperparameter estimation directly inside `composablerecurrences`.
+`composablerecurrences` runs its Negative Binomial sequential Monte Carlo engine (`cr_smc()`, `cr_update()`, and `cr_smc2()`) directly inside the trimmed-Julia shared library `libcomposablerecurrences` (`clib-v0.2.0`), exposed via thin R `.Call` wrappers.
+It provides coupled multi-strata $R_{k,t}$ estimation, `EpiNow2`-style multi-stage delay chains (`cr_compose_delays()`), AR($p$) persistence, day-of-week multipliers, empirical-covariance and independent PMMH proposals, and right-truncated reporting-triangle or daily-case nowcasting.
 
 ```{r setup, message = FALSE}
 library(composablerecurrences)
@@ -51,12 +51,11 @@ library(tidyr)
 Across $S$ strata, `cr_smc()` models latent log reproduction numbers with shared global shocks $\eta_t$ and local stratum innovations $\varepsilon_{k,t}$:
 
 $$
-\log R_{k,t} = (1 - \phi) \log R_{k,0} + \phi \log R_{k,t-1} + \eta_t + \varepsilon_{k,t},
+\log R_{k,t} = \mu_k + \sum_{j=1}^{p} \phi_j (\log R_{k,t-j} - \mu_k) + \eta_t + \varepsilon_{k,t},
 $$
 
-with $\eta_t \sim \mathcal{N}(0, \sigma_{\text{global}}^2)$ and $\varepsilon_{k,t} \sim \mathcal{N}(0, \sigma_{\text{local}}^2)$.
-Observations can be aggregated daily case counts (`obs_type = "cases"`, with `NA` allowed on missing or forecast days) or a right-truncated onset-by-delay reporting triangle (`obs_type = "triangle"`).
-Both observation modes default to a Negative Binomial likelihood (`dispersion = 10` in `cr_smc()`, and estimated on `[2, 50]` in `cr_smc2()`), with `dispersion = 0` selecting Poisson.
+with $\mu_k = \log R_{k,0}$, $\eta_t \sim \mathcal{N}(0, \sigma_{\text{global}}^2)$, and $\varepsilon_{k,t} \sim \mathcal{N}(0, \sigma_{\text{local}}^2)$.
+Observations use a strictly Negative Binomial likelihood (`dispersion > 0`) for both aggregated daily cases (`obs_type = "cases"`, supporting `NA` forecast steps and `truncation` PMF nowcasting) and right-truncated reporting triangles (`obs_type = "triangle"`).
 
 Let us simulate a 28-day outbreak across two coupled locations observed via a right-truncated 5-lag reporting triangle on day 28.
 
@@ -192,9 +191,10 @@ When new daily reports arrive, `cr_update()` steps the existing particles forwar
 
 ```{r online-update-run}
 cases_daily <- matrix(
-  rpois(
+  rnbinom(
     length(sim$values),
-    as.double(cr_convolve(sim$values, kernel = delay, history = seed))
+    mu = as.double(cr_convolve(sim$values, kernel = delay, history = seed)),
+    size = 15
   ),
   nrow = 2
 )
@@ -291,7 +291,7 @@ knitr::include_graphics("../man/figures/realtime-smc2.gif")
 
 ## Estimating innovation scales and dispersion with SMC2
 
-When the innovation scales or persistence $\theta = (\sigma_{\text{global}}, \sigma_{\text{local}}, \phi, \text{dispersion})$ are unknown, `cr_smc2()` runs an outer particle filter over $\theta$ with particle marginal Metropolis-Hastings rejuvenation moves alongside the inner state particles.
+When the innovation scales, AR($p$) coefficients, day-of-week effects, or overdispersion $\theta = (\sigma_{\text{global}}, \sigma_{\text{local}}, \phi_{1..p}, \text{dispersion})$ are unknown, `cr_smc2()` runs an outer particle filter over $\theta$ with blocked PMMH rejuvenation sweeps using empirical weighted-covariance random-walk (`"rw_cov"`), Chopin independent Gaussian (`"independent"`), or diagonal (`"rw_diag"`) proposals.
 Following Chopin, Jacob, and Papaspiliopoulos (2013), the filter monitors rejuvenation acceptance at each sweep.
 When acceptance falls below `min_accept_rate` (default `0.2`), the inner particle count doubles up to `max_particles` (default `4L * n_particles`) using an exchange reweighting step before extra rejuvenation sweeps.
 
@@ -395,4 +395,50 @@ grid::grid.newpage()
 grid::pushViewport(grid::viewport(layout = grid::grid.layout(2, 1)))
 print(p_theta, vp = grid::viewport(layout.pos.row = 1, layout.pos.col = 1))
 print(p_rt2, vp = grid::viewport(layout.pos.row = 2, layout.pos.col = 1))
+```
+
+## Delay chains, AR($p$), day-of-week effects, and case truncation
+
+Pass a list of delay PMFs `delay = list(pre_delay, rep_delay)` to separate pre-onset and reporting delays, `ar_order = 2L` for higher-order AR($p$) dynamics, `truncation = trunc_pmf` for right-truncated daily case nowcasting, and `week_effect = TRUE` to jointly infer a zero-sum day-of-week reporting cycle:
+
+```{r dow-chain-run}
+pre_delay <- c(0.4, 0.6)
+rep_delay <- c(0.3, 0.5, 0.2)
+full_delay <- cr_compose_delays(list(pre_delay, rep_delay))
+trunc_pmf <- c(0.25, 0.35, 0.25, 0.15)
+dow_true <- c(1.2, 1.15, 1.05, 1.0, 1.1, 0.75, 0.75)
+
+exp_chain <- cr_convolve(
+  sim$values[1, ],
+  kernel = full_delay,
+  history = seed[1, ]
+) * dow_true[((days - 1L) %% 7L) + 1L]
+q_trunc <- vapply(
+  rev(days) - 1L,
+  function(a) sum(trunc_pmf[seq_len(min(a + 1L, length(trunc_pmf)))]),
+  numeric(1L)
+)
+cases_trunc <- rnbinom(length(days), mu = exp_chain * q_trunc, size = 14)
+
+fit_chain <- cr_smc2(
+  observations = cases_trunc,
+  gi = gi,
+  delay = list(pre_delay, rep_delay),
+  n_particles = 64L,
+  max_particles = 128L,
+  n_param_particles = 16L,
+  n_rejuvenate = 1L,
+  ar_order = 2L,
+  prior_lower = c(0.0, 0.01, 0.80, -0.40, 2.0),
+  prior_upper = c(0.06, 0.14, 1.40, 0.10, 40.0),
+  proposal = "independent",
+  truncation = trunc_pmf,
+  week_effect = TRUE,
+  week_length = 7L,
+  start_dow = 1L,
+  r0 = 1.4,
+  history = seed[1, ],
+  nowcast_draws = 40L
+)
+summary(fit_chain)$dow
 ```

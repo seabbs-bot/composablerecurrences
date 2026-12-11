@@ -236,4 +236,4 @@ Behavioural dampening flattens the epidemic wave into a lower, broader plateau w
 The R package exposes the fixed set of compiled operators exported by `libcomposablerecurrences`.
 In [`ComposableRecurrences.jl`](https://composablerecurrences.epiaware.org), modifiers and couplings are plain Julia structs that compose without C ABI boundaries.
 Use Julia directly when you need custom transmission or depletion laws, automatic differentiation across modifier parameters, GPU or Reactant array execution, or full Bayesian inference with `Turing.jl` and [`EpiAware`](https://epiaware.org).
-You can also access the same C operators from Python via [`composablerecurrences-py`](https://seabbs-bot.github.io/composablerecurrences-py/).
+You can also access the same operators from Python via [`composablerecurrences-py`](https://seabbs.github.io/composablerecurrences-py/).

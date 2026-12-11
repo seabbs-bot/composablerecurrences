@@ -108,10 +108,22 @@ if (identical(tolower(Sys.getenv("COMPOSABLERECURRENCES_OFFLINE")), "true")) {
 }
 
 .release_sha256 <- list(
-  "linux-x86_64" = "",
-  "linux-aarch64" = "",
-  "macos-aarch64" = "",
-  "windows-x86_64" = ""
+  "linux-x86_64" = paste0(
+    "0c7c3ce6c1a7b6e945304670b80090b9",
+    "580cb3f0482ea847bf8f9368778a3cde"
+  ),
+  "linux-aarch64" = paste0(
+    "c123496d895d08b98aae260691a5ebd7",
+    "87303bb3b4255d224468352619fc3473"
+  ),
+  "macos-aarch64" = paste0(
+    "c16d7780e0316a1c457073d74fc414d0",
+    "1dce312231c32f46cb953b19f4538c76"
+  ),
+  "windows-x86_64" = paste0(
+    "8894cdb535227cb3302a4b9adefd26f5",
+    "1b66c76d854befa12d89d35a06c2694f"
+  )
 )
 
 .compute_sha256 <- function(path) {
@@ -176,7 +188,7 @@ if (!is.null(target)) {
   tag <- Sys.getenv("COMPOSABLERECURRENCES_CLIB_TAG", unset = "clib-v0.2.0")
   custom_base <- Sys.getenv("COMPOSABLERECURRENCES_RELEASE_BASE", unset = "")
   default_base <- sprintf(
-    "https://github.com/seabbs-bot/composablerecurrences/releases/download/%s",
+    "https://github.com/seabbs/composablerecurrences/releases/download/%s",
     tag
   )
   bases <- c(
