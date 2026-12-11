@@ -18,7 +18,7 @@ cr_smc(
   phi = 1,
   r0 = 1,
   init_sd = 0.25,
-  dispersion = 0,
+  dispersion = 10,
   ascertainment = 1,
   history = NULL,
   imports = NULL,
@@ -70,7 +70,8 @@ gives a random walk; \verb{< 1} reverts towards \code{log(r0)}).}
 \item{init_sd}{Initial \verb{log R_\{k,0\}} prior SD (\code{0.25} by default).}
 
 \item{dispersion}{Observation overdispersion (\code{0} for Poisson, \verb{> 0} for
-Negative Binomial size parameter \code{phi}).}
+Negative Binomial size parameter \code{phi}; \code{10.0} Negative Binomial by
+default).}
 
 \item{ascertainment}{Scalar or length-\code{S} reporting probability in \verb{(0, 1]}.}
 

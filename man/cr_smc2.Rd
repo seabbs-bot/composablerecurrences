@@ -14,8 +14,8 @@ cr_smc2(
   min_accept_rate = 0.2,
   n_param_particles = 48L,
   n_rejuvenate = 2L,
-  prior_lower = c(0, 0.01, 0.85, 0),
-  prior_upper = c(0.15, 0.25, 1, 0),
+  prior_lower = c(0, 0.01, 0.85, 2),
+  prior_upper = c(0.15, 0.25, 1, 50),
   proposal_sd = NULL,
   mixing = "independent",
   epsilon = 0.1,
@@ -66,10 +66,13 @@ following Chopin, Jacob, and Papaspiliopoulos (2013) (\code{0.2} by default).}
 resampling (\code{2L} by default).}
 
 \item{prior_lower}{Named or length-4 numeric vector giving uniform prior
-lower bounds for \verb{(sigma_global, sigma_local, phi, dispersion)}.}
+lower bounds for \verb{(sigma_global, sigma_local, phi, dispersion)}. Defaults to
+\code{c(0.0, 0.01, 0.85, 2.0)} for Negative Binomial observations; set the fourth
+entry of \code{prior_lower} and \code{prior_upper} to \code{0.0} for Poisson.}
 
 \item{prior_upper}{Named or length-4 numeric vector giving uniform prior
-upper bounds for \verb{(sigma_global, sigma_local, phi, dispersion)}.}
+upper bounds for \verb{(sigma_global, sigma_local, phi, dispersion)}. Defaults to
+\code{c(0.15, 0.25, 1.0, 50.0)}.}
 
 \item{proposal_sd}{Optional length-4 numeric vector of random-walk MH
 proposal SDs (defaults to \code{0.18 * (prior_upper - prior_lower)}).}
