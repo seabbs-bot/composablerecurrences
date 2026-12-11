@@ -23,7 +23,7 @@ cr_smc(
   phi = 1,
   r0 = 1,
   init_sd = 0.25,
-  dispersion = 0,
+  dispersion = 10,
   ascertainment = 1,
   history = NULL,
   imports = NULL,
@@ -103,7 +103,7 @@ cr_smc(
 - dispersion:
 
   Observation overdispersion (`0` for Poisson, `> 0` for Negative
-  Binomial size parameter `phi`).
+  Binomial size parameter `phi`; `10.0` Negative Binomial by default).
 
 - ascertainment:
 
@@ -160,5 +160,5 @@ obs <- rpois(25, cr_convolve(inf, delay))
 fit <- cr_smc(obs, gi = gi, delay = delay, n_particles = 200L)
 fit
 #> <cr_smc_fit> 1 strata x 25 time steps (aggregated cases, 200 particles)
-#>   Marginal log-likelihood: -89.89 | Min/median ESS: 32.9 / 108.9
+#>   Marginal log-likelihood: -98.49 | Min/median ESS: 73.0 / 128.2
 ```

@@ -89,8 +89,8 @@ reporting-triangle nowcasts.</p>
 <span>  min_accept_rate <span class="op">=</span> <span class="fl">0.2</span>,</span>
 <span>  n_param_particles <span class="op">=</span> <span class="fl">48L</span>,</span>
 <span>  n_rejuvenate <span class="op">=</span> <span class="fl">2L</span>,</span>
-<span>  prior_lower <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">0</span>, <span class="fl">0.01</span>, <span class="fl">0.85</span>, <span class="fl">0</span><span class="op">)</span>,</span>
-<span>  prior_upper <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">0.15</span>, <span class="fl">0.25</span>, <span class="fl">1</span>, <span class="fl">0</span><span class="op">)</span>,</span>
+<span>  prior_lower <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">0</span>, <span class="fl">0.01</span>, <span class="fl">0.85</span>, <span class="fl">2</span><span class="op">)</span>,</span>
+<span>  prior_upper <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">0.15</span>, <span class="fl">0.25</span>, <span class="fl">1</span>, <span class="fl">50</span><span class="op">)</span>,</span>
 <span>  proposal_sd <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  mixing <span class="op">=</span> <span class="st">"independent"</span>,</span>
 <span>  epsilon <span class="op">=</span> <span class="fl">0.1</span>,</span>
@@ -162,12 +162,15 @@ resampling (<code>2L</code> by default).</p></dd>
 
 <dt id="arg-prior-lower">prior_lower<a class="anchor" aria-label="anchor" href="#arg-prior-lower"></a></dt>
 <dd><p>Named or length-4 numeric vector giving uniform prior
-lower bounds for <code>(sigma_global, sigma_local, phi, dispersion)</code>.</p></dd>
+lower bounds for <code>(sigma_global, sigma_local, phi, dispersion)</code>.
+Defaults to <code>c(0.0, 0.01, 0.85, 2.0)</code> for Negative Binomial counts; set
+the fourth entry of both bounds to <code>0.0</code> for Poisson.</p></dd>
 
 
 <dt id="arg-prior-upper">prior_upper<a class="anchor" aria-label="anchor" href="#arg-prior-upper"></a></dt>
 <dd><p>Named or length-4 numeric vector giving uniform prior
-upper bounds for <code>(sigma_global, sigma_local, phi, dispersion)</code>.</p></dd>
+upper bounds for <code>(sigma_global, sigma_local, phi, dispersion)</code>.
+Defaults to <code>c(0.15, 0.25, 1.0, 50.0)</code>.</p></dd>
 
 
 <dt id="arg-proposal-sd">proposal_sd<a class="anchor" aria-label="anchor" href="#arg-proposal-sd"></a></dt>

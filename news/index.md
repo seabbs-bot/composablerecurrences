@@ -4,17 +4,19 @@
 
 We are pleased to announce the initial release of
 `composablerecurrences`, bringing compiled discrete-time epidemic
-recurrences, reporting triangles, and real-time sequential Monte Carlo
+recurrences, reporting triangles, and a real-time sequential Monte Carlo
+taster
 ([`cr_smc()`](https://seabbs-bot.github.io/composablerecurrences/reference/cr_smc.md),
 [`cr_update()`](https://seabbs-bot.github.io/composablerecurrences/reference/cr_update.md),
 and
 [`cr_smc2()`](https://seabbs-bot.github.io/composablerecurrences/reference/cr_smc2.md))
 to R with zero post-install setup.
 
-![Online SMC2 updating as new case reports
-arrive](reference/figures/realtime-smc2.gif)
+![Real-time Negative Binomial SMC2 nowcasts and Rt estimates across
+reporting horizons](reference/figures/realtime-smc2.gif)
 
-Online SMC2 updating as new case reports arrive
+Real-time Negative Binomial SMC2 nowcasts and Rt estimates across
+reporting horizons
 
 Many infectious disease models mix discrete-time renewal equations with
 delay convolutions and right-truncated reporting triangles.
@@ -49,10 +51,15 @@ arrive rather than refitting earlier history.
   and SMC2
   ([`cr_smc2()`](https://seabbs-bot.github.io/composablerecurrences/reference/cr_smc2.md))
   inference for multi-strata `R_t`, adaptive inner-particle expansion
-  during PMMH rejuvenation (`max_particles`, `min_accept_rate`),
-  right-truncated reporting-triangle nowcasting, and online step-by-step
-  updates
+  (`max_particles`, `min_accept_rate`), reporting-triangle nowcasting,
+  and online updates
   ([`cr_update()`](https://seabbs-bot.github.io/composablerecurrences/reference/cr_update.md)).
+- Defaulted
+  [`cr_smc()`](https://seabbs-bot.github.io/composablerecurrences/reference/cr_smc.md)
+  and
+  [`cr_smc2()`](https://seabbs-bot.github.io/composablerecurrences/reference/cr_smc2.md)
+  to Negative Binomial observations (`0` selects Poisson).
+- Added an `R` badge to the hex logo (`man/figures/logo.png`).
 - Added `src/Makevars` and `src/Makevars.win` install-time staging via
   `tools/configure.R` so
   [`library(composablerecurrences)`](https://seabbs-bot.github.io/composablerecurrences/)

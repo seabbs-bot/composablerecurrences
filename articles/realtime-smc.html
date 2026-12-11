@@ -84,11 +84,14 @@
 
     
     
-<p><code>composablerecurrences</code> pairs its batched C particle
-stepper (<code><a href="../reference/cr_step_particles.html">cr_step_particles()</a></code>) with a native C sequential
-Monte Carlo engine (<code><a href="../reference/cr_smc.html">cr_smc()</a></code>, <code><a href="../reference/cr_update.html">cr_update()</a></code>, and
-<code><a href="../reference/cr_smc2.html">cr_smc2()</a></code>) for coupled multi-strata <span class="math inline">\(R_{k,t}\)</span> estimation and right-truncated
-reporting-triangle nowcasting.</p>
+<p><code>composablerecurrences</code> includes a built-in C sequential
+Monte Carlo taster (<code><a href="../reference/cr_smc.html">cr_smc()</a></code>, <code><a href="../reference/cr_update.html">cr_update()</a></code>, and
+<code><a href="../reference/cr_smc2.html">cr_smc2()</a></code>) layered on its batched particle stepper
+(<code><a href="../reference/cr_step_particles.html">cr_step_particles()</a></code>) for coupled multi-strata <span class="math inline">\(R_{k,t}\)</span> estimation and right-truncated
+reporting-triangle nowcasting. Whereas full stand-alone SMC2 tooling
+belongs in a dedicated inference package, this taster demonstrates fast
+online filtering and adaptive hyperparameter estimation directly inside
+<code>composablerecurrences</code>.</p>
 <div class="sourceCode" id="cb1"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="kw"><a href="https://rdrr.io/r/base/library.html" class="external-link">library</a></span><span class="op">(</span><span class="va"><a href="https://seabbs-bot.github.io/composablerecurrences/">composablerecurrences</a></span><span class="op">)</span></span>
 <span><span class="kw"><a href="https://rdrr.io/r/base/library.html" class="external-link">library</a></span><span class="op">(</span><span class="va"><a href="https://dplyr.tidyverse.org" class="external-link">dplyr</a></span><span class="op">)</span></span>
@@ -111,8 +114,10 @@ stratum innovations <span class="math inline">\(\varepsilon_{k,t}\)</span>:</p>
 case counts (<code>obs_type = "cases"</code>, with <code>NA</code>
 allowed on missing or forecast days) or a right-truncated onset-by-delay
 reporting triangle (<code>obs_type = "triangle"</code>). Both
-observation modes support a Poisson (<code>dispersion = 0</code>) or
-Negative Binomial (<code>dispersion &gt; 0</code>) likelihood.</p>
+observation modes default to a Negative Binomial likelihood
+(<code>dispersion = 10</code> in <code><a href="../reference/cr_smc.html">cr_smc()</a></code>, and estimated on
+<code>[2, 50]</code> in <code><a href="../reference/cr_smc2.html">cr_smc2()</a></code>), with
+<code>dispersion = 0</code> selecting Poisson.</p>
 <p>Let us simulate a 28-day outbreak across two coupled locations
 observed via a right-truncated 5-lag reporting triangle on day 28.</p>
 <details><summary>
@@ -142,7 +147,7 @@ Click to expand for simulation setup
 <span>  <span class="va">sim</span><span class="op">$</span><span class="va">values</span>, kernel <span class="op">=</span> <span class="va">delay</span>, stop <span class="op">=</span> <span class="fl">32L</span>, indexing <span class="op">=</span> <span class="st">"primary"</span></span>
 <span><span class="op">)</span></span>
 <span><span class="va">obs_full</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/array.html" class="external-link">array</a></span><span class="op">(</span></span>
-<span>  <span class="fu"><a href="https://rdrr.io/r/stats/Poisson.html" class="external-link">rpois</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/length.html" class="external-link">length</a></span><span class="op">(</span><span class="va">tri_eventual</span><span class="op">)</span>, <span class="fu"><a href="https://rdrr.io/r/base/double.html" class="external-link">as.double</a></span><span class="op">(</span><span class="va">tri_eventual</span><span class="op">)</span><span class="op">)</span>,</span>
+<span>  <span class="fu"><a href="https://rdrr.io/r/stats/NegBinomial.html" class="external-link">rnbinom</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/length.html" class="external-link">length</a></span><span class="op">(</span><span class="va">tri_eventual</span><span class="op">)</span>, mu <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/double.html" class="external-link">as.double</a></span><span class="op">(</span><span class="va">tri_eventual</span><span class="op">)</span>, size <span class="op">=</span> <span class="fl">15</span><span class="op">)</span>,</span>
 <span>  dim <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/dim.html" class="external-link">dim</a></span><span class="op">(</span><span class="va">tri_eventual</span><span class="op">)</span></span>
 <span><span class="op">)</span></span>
 <span><span class="va">obs_day28</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/cr_table_contributions.html">cr_table_contributions</a></span><span class="op">(</span><span class="va">obs_full</span>, stop <span class="op">=</span> <span class="fl">28L</span><span class="op">)</span></span></code></pre></div>
@@ -347,12 +352,13 @@ Click to expand for plot code
 <span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/theme.html" class="external-link">theme</a></span><span class="op">(</span>legend.position <span class="op">=</span> <span class="st">"top"</span>, panel.grid.minor <span class="op">=</span> <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/element.html" class="external-link">element_blank</a></span><span class="op">(</span><span class="op">)</span><span class="op">)</span></span></code></pre></div>
 </details><p><img src="realtime-smc_files/figure-html/online-update-1.png" class="r-plt" alt="Online expected case reports and 3-day forecast in Location 1." width="652.8"></p>
 <div class="section level3">
-<h3 id="animated-real-time-smc2-updating">Animated real-time SMC2 updating<a class="anchor" aria-label="anchor" href="#animated-real-time-smc2-updating"></a>
+<h3 id="animated-real-time-negative-binomial-nowcasting">Animated real-time Negative Binomial nowcasting<a class="anchor" aria-label="anchor" href="#animated-real-time-negative-binomial-nowcasting"></a>
 </h3>
-<p>You can pair <code><a href="../reference/cr_smc2.html">cr_smc2()</a></code> for initial parameter learning
-with repeated <code><a href="../reference/cr_update.html">cr_update()</a></code> calls as daily reporting batches
-arrive:</p>
-<p><img src="../reference/figures/realtime-smc2.gif" class="r-plt" alt="Animated sequence of real-time SMC2 updates and 3-day forecasts across assessment days."></p>
+<p>Evaluating <code><a href="../reference/cr_smc2.html">cr_smc2()</a></code> across arriving reporting horizons
+jointly recovers overdispersion, latent <span class="math inline">\(R_t\)</span>, and right-truncated case nowcasts
+from daily reporting triangles
+(<code>data-raw/make-realtime-gif.R</code>):</p>
+<p><img src="../reference/figures/realtime-smc2.gif" class="r-plt" alt="Animated sequence of real-time Negative Binomial SMC2 nowcasts and Rt estimates across reporting horizons."></p>
 </div>
 </div>
 <div class="section level2">
@@ -369,8 +375,8 @@ inner particle count doubles up to <code>max_particles</code> (default
 <code>4L * n_particles</code>) using an exchange reweighting step before
 extra rejuvenation sweeps.</p>
 <div class="sourceCode" id="cb7"><pre class="downlit sourceCode r">
-<code class="sourceCode R"><span><span class="va">p_lo</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">0.00</span>, <span class="fl">0.02</span>, <span class="fl">0.90</span>, <span class="fl">0.0</span><span class="op">)</span></span>
-<span><span class="va">p_hi</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">0.08</span>, <span class="fl">0.18</span>, <span class="fl">1.00</span>, <span class="fl">0.0</span><span class="op">)</span></span>
+<code class="sourceCode R"><span><span class="va">p_lo</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">0.00</span>, <span class="fl">0.02</span>, <span class="fl">0.90</span>, <span class="fl">2.0</span><span class="op">)</span></span>
+<span><span class="va">p_hi</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">0.08</span>, <span class="fl">0.18</span>, <span class="fl">1.00</span>, <span class="fl">50.0</span><span class="op">)</span></span>
 <span><span class="va">fit2</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/cr_smc2.html">cr_smc2</a></span><span class="op">(</span></span>
 <span>  observations <span class="op">=</span> <span class="va">obs_day28</span>,</span>
 <span>  gi <span class="op">=</span> <span class="va">gi</span>,</span>
@@ -392,8 +398,8 @@ extra rejuvenation sweeps.</p>
 <details><summary>
 Click to expand for plot code
 </summary><div class="sourceCode" id="cb8"><pre class="downlit sourceCode r">
-<code class="sourceCode R"><span><span class="va">p_names</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"sigma[global]"</span>, <span class="st">"sigma[local]"</span>, <span class="st">"phi"</span><span class="op">)</span></span>
-<span><span class="va">theta_df</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/lapply.html" class="external-link">lapply</a></span><span class="op">(</span><span class="fl">1</span><span class="op">:</span><span class="fl">3</span>, <span class="kw">function</span><span class="op">(</span><span class="va">k</span><span class="op">)</span> <span class="op">{</span></span>
+<code class="sourceCode R"><span><span class="va">p_names</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"sigma[global]"</span>, <span class="st">"sigma[local]"</span>, <span class="st">"phi"</span>, <span class="st">"dispersion"</span><span class="op">)</span></span>
+<span><span class="va">theta_df</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/lapply.html" class="external-link">lapply</a></span><span class="op">(</span><span class="fl">1</span><span class="op">:</span><span class="fl">4</span>, <span class="kw">function</span><span class="op">(</span><span class="va">k</span><span class="op">)</span> <span class="op">{</span></span>
 <span>  <span class="kw"><a href="https://rdrr.io/r/base/function.html" class="external-link">return</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/data.frame.html" class="external-link">data.frame</a></span><span class="op">(</span></span>
 <span>    parameter <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/factor.html" class="external-link">factor</a></span><span class="op">(</span><span class="va">p_names</span><span class="op">[</span><span class="va">k</span><span class="op">]</span>, levels <span class="op">=</span> <span class="va">p_names</span><span class="op">)</span>,</span>
 <span>    value <span class="op">=</span> <span class="va">fit2</span><span class="op">$</span><span class="va">theta_draws</span><span class="op">[</span><span class="va">k</span>, <span class="op">]</span>,</span>
@@ -429,7 +435,7 @@ Click to expand for plot code
 <span>    data <span class="op">=</span> <span class="va">theta_sum</span>, <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/aes.html" class="external-link">aes</a></span><span class="op">(</span>xintercept <span class="op">=</span> <span class="va">q95</span><span class="op">)</span>,</span>
 <span>    colour <span class="op">=</span> <span class="st">"#d95f02"</span>, linetype <span class="op">=</span> <span class="st">"dotted"</span>, linewidth <span class="op">=</span> <span class="fl">0.8</span></span>
 <span>  <span class="op">)</span> <span class="op">+</span></span>
-<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/facet_wrap.html" class="external-link">facet_wrap</a></span><span class="op">(</span><span class="op">~</span><span class="va">parameter</span>, scales <span class="op">=</span> <span class="st">"free"</span>, labeller <span class="op">=</span> <span class="va">label_parsed</span><span class="op">)</span> <span class="op">+</span></span>
+<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/facet_wrap.html" class="external-link">facet_wrap</a></span><span class="op">(</span><span class="op">~</span><span class="va">parameter</span>, nrow <span class="op">=</span> <span class="fl">1L</span>, scales <span class="op">=</span> <span class="st">"free"</span>, labeller <span class="op">=</span> <span class="va">label_parsed</span><span class="op">)</span> <span class="op">+</span></span>
 <span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/labs.html" class="external-link">labs</a></span><span class="op">(</span>title <span class="op">=</span> <span class="st">"Posterior hyperparameters"</span>, x <span class="op">=</span> <span class="cn">NULL</span>, y <span class="op">=</span> <span class="st">"Density"</span><span class="op">)</span> <span class="op">+</span></span>
 <span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/ggtheme.html" class="external-link">theme_minimal</a></span><span class="op">(</span>base_size <span class="op">=</span> <span class="fl">10</span><span class="op">)</span> <span class="op">+</span></span>
 <span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/theme.html" class="external-link">theme</a></span><span class="op">(</span>panel.grid.minor <span class="op">=</span> <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/element.html" class="external-link">element_blank</a></span><span class="op">(</span><span class="op">)</span><span class="op">)</span></span>
@@ -468,7 +474,7 @@ Click to expand for plot code
 <span><span class="fu">grid</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/r/grid/viewports.html" class="external-link">pushViewport</a></span><span class="op">(</span><span class="fu">grid</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/r/grid/viewport.html" class="external-link">viewport</a></span><span class="op">(</span>layout <span class="op">=</span> <span class="fu">grid</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/r/grid/grid.layout.html" class="external-link">grid.layout</a></span><span class="op">(</span><span class="fl">2</span>, <span class="fl">1</span><span class="op">)</span><span class="op">)</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/print.html" class="external-link">print</a></span><span class="op">(</span><span class="va">p_theta</span>, vp <span class="op">=</span> <span class="fu">grid</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/r/grid/viewport.html" class="external-link">viewport</a></span><span class="op">(</span>layout.pos.row <span class="op">=</span> <span class="fl">1</span>, layout.pos.col <span class="op">=</span> <span class="fl">1</span><span class="op">)</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/print.html" class="external-link">print</a></span><span class="op">(</span><span class="va">p_rt2</span>, vp <span class="op">=</span> <span class="fu">grid</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/r/grid/viewport.html" class="external-link">viewport</a></span><span class="op">(</span>layout.pos.row <span class="op">=</span> <span class="fl">2</span>, layout.pos.col <span class="op">=</span> <span class="fl">1</span><span class="op">)</span><span class="op">)</span></span></code></pre></div>
-</details><p><img src="realtime-smc_files/figure-html/fit-smc2-1.png" class="r-plt" alt="Posterior SMC2 distributions for sigma_global, sigma_local, phi, and Location 1 Rt." width="652.8"></p>
+</details><p><img src="realtime-smc_files/figure-html/fit-smc2-1.png" class="r-plt" alt="Posterior SMC2 distributions for sigma_global, sigma_local, phi, dispersion, and Location 1 Rt." width="652.8"></p>
 </div>
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>
     </nav></aside>

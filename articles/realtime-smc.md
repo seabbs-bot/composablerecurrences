@@ -1,14 +1,18 @@
 # Real-time Rt estimation, nowcasting, and SMC2
 
-`composablerecurrences` pairs its batched C particle stepper
-([`cr_step_particles()`](https://seabbs-bot.github.io/composablerecurrences/reference/cr_step_particles.md))
-with a native C sequential Monte Carlo engine
+`composablerecurrences` includes a built-in C sequential Monte Carlo
+taster
 ([`cr_smc()`](https://seabbs-bot.github.io/composablerecurrences/reference/cr_smc.md),
 [`cr_update()`](https://seabbs-bot.github.io/composablerecurrences/reference/cr_update.md),
 and
 [`cr_smc2()`](https://seabbs-bot.github.io/composablerecurrences/reference/cr_smc2.md))
+layered on its batched particle stepper
+([`cr_step_particles()`](https://seabbs-bot.github.io/composablerecurrences/reference/cr_step_particles.md))
 for coupled multi-strata \\R\_{k,t}\\ estimation and right-truncated
-reporting-triangle nowcasting.
+reporting-triangle nowcasting. Whereas full stand-alone SMC2 tooling
+belongs in a dedicated inference package, this taster demonstrates fast
+online filtering and adaptive hyperparameter estimation directly inside
+`composablerecurrences`.
 
 ``` r
 
@@ -33,8 +37,12 @@ with \\\eta_t \sim \mathcal{N}(0, \sigma\_{\text{global}}^2)\\ and
 Observations can be aggregated daily case counts (`obs_type = "cases"`,
 with `NA` allowed on missing or forecast days) or a right-truncated
 onset-by-delay reporting triangle (`obs_type = "triangle"`). Both
-observation modes support a Poisson (`dispersion = 0`) or Negative
-Binomial (`dispersion > 0`) likelihood.
+observation modes default to a Negative Binomial likelihood
+(`dispersion = 10` in
+[`cr_smc()`](https://seabbs-bot.github.io/composablerecurrences/reference/cr_smc.md),
+and estimated on `[2, 50]` in
+[`cr_smc2()`](https://seabbs-bot.github.io/composablerecurrences/reference/cr_smc2.md)),
+with `dispersion = 0` selecting Poisson.
 
 Let us simulate a 28-day outbreak across two coupled locations observed
 via a right-truncated 5-lag reporting triangle on day 28.
@@ -67,7 +75,7 @@ tri_eventual <- cr_contributions(
   sim$values, kernel = delay, stop = 32L, indexing = "primary"
 )
 obs_full <- array(
-  rpois(length(tri_eventual), as.double(tri_eventual)),
+  rnbinom(length(tri_eventual), mu = as.double(tri_eventual), size = 15),
   dim = dim(tri_eventual)
 )
 obs_day28 <- cr_table_contributions(obs_full, stop = 28L)
@@ -287,16 +295,17 @@ ggplot() +
 ![Online expected case reports and 3-day forecast in Location
 1.](realtime-smc_files/figure-html/online-update-1.png)
 
-### Animated real-time SMC2 updating
+### Animated real-time Negative Binomial nowcasting
 
-You can pair
+Evaluating
 [`cr_smc2()`](https://seabbs-bot.github.io/composablerecurrences/reference/cr_smc2.md)
-for initial parameter learning with repeated
-[`cr_update()`](https://seabbs-bot.github.io/composablerecurrences/reference/cr_update.md)
-calls as daily reporting batches arrive:
+across arriving reporting horizons jointly recovers overdispersion,
+latent \\R_t\\, and right-truncated case nowcasts from daily reporting
+triangles (`data-raw/make-realtime-gif.R`):
 
-![Animated sequence of real-time SMC2 updates and 3-day forecasts across
-assessment days.](../reference/figures/realtime-smc2.gif)
+![Animated sequence of real-time Negative Binomial SMC2 nowcasts and Rt
+estimates across reporting
+horizons.](../reference/figures/realtime-smc2.gif)
 
 ## Estimating innovation scales and dispersion with SMC2
 
@@ -314,8 +323,8 @@ exchange reweighting step before extra rejuvenation sweeps.
 
 ``` r
 
-p_lo <- c(0.00, 0.02, 0.90, 0.0)
-p_hi <- c(0.08, 0.18, 1.00, 0.0)
+p_lo <- c(0.00, 0.02, 0.90, 2.0)
+p_hi <- c(0.08, 0.18, 1.00, 50.0)
 fit2 <- cr_smc2(
   observations = obs_day28,
   gi = gi,
@@ -340,8 +349,8 @@ Click to expand for plot code
 
 ``` r
 
-p_names <- c("sigma[global]", "sigma[local]", "phi")
-theta_df <- lapply(1:3, function(k) {
+p_names <- c("sigma[global]", "sigma[local]", "phi", "dispersion")
+theta_df <- lapply(1:4, function(k) {
   return(data.frame(
     parameter = factor(p_names[k], levels = p_names),
     value = fit2$theta_draws[k, ],
@@ -377,7 +386,7 @@ p_theta <- ggplot(theta_df, aes(x = value)) +
     data = theta_sum, aes(xintercept = q95),
     colour = "#d95f02", linetype = "dotted", linewidth = 0.8
   ) +
-  facet_wrap(~parameter, scales = "free", labeller = label_parsed) +
+  facet_wrap(~parameter, nrow = 1L, scales = "free", labeller = label_parsed) +
   labs(title = "Posterior hyperparameters", x = NULL, y = "Density") +
   theme_minimal(base_size = 10) +
   theme(panel.grid.minor = element_blank())
@@ -418,5 +427,6 @@ print(p_theta, vp = grid::viewport(layout.pos.row = 1, layout.pos.col = 1))
 print(p_rt2, vp = grid::viewport(layout.pos.row = 2, layout.pos.col = 1))
 ```
 
-![Posterior SMC2 distributions for sigma_global, sigma_local, phi, and
-Location 1 Rt.](realtime-smc_files/figure-html/fit-smc2-1.png)
+![Posterior SMC2 distributions for sigma_global, sigma_local, phi,
+dispersion, and Location 1
+Rt.](realtime-smc_files/figure-html/fit-smc2-1.png)

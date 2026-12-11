@@ -85,9 +85,9 @@
     
     
 <p>Both <code>composablerecurrences</code> and <a href="https://epiforecasts.io/EpiNow2/" class="external-link"><code>EpiNow2</code></a>
-estimate time-varying reproduction numbers <span class="math inline">\(R_t\)</span> from delayed epidemiological
-surveillance streams using renewal equations. They target different
-modelling workflows and inference design goals.</p>
+estimate time-varying reproduction numbers <span class="math inline">\(R_t\)</span> from delayed surveillance streams
+using renewal equations. They target different modelling workflows and
+inference design goals.</p>
 <div class="sourceCode" id="cb1"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="kw"><a href="https://rdrr.io/r/base/library.html" class="external-link">library</a></span><span class="op">(</span><span class="va"><a href="https://seabbs-bot.github.io/composablerecurrences/">composablerecurrences</a></span><span class="op">)</span></span>
 <span><span class="kw"><a href="https://rdrr.io/r/base/library.html" class="external-link">library</a></span><span class="op">(</span><span class="va"><a href="https://dplyr.tidyverse.org" class="external-link">dplyr</a></span><span class="op">)</span></span>
@@ -109,7 +109,7 @@ modelling workflows and inference design goals.</p>
 <tbody>
 <tr class="odd">
 <td>Primary inference</td>
-<td>Sequential Monte Carlo (<code><a href="../reference/cr_smc.html">cr_smc()</a></code>,
+<td>Sequential Monte Carlo taster (<code><a href="../reference/cr_smc.html">cr_smc()</a></code>,
 <code><a href="../reference/cr_smc2.html">cr_smc2()</a></code>)</td>
 <td>Full Bayesian HMC (<code>NUTS</code>) or Laplace / Pathfinder via
 Stan (<code>CmdStan</code> / <code>rstan</code>)</td>
@@ -145,7 +145,7 @@ counts</td>
 </tr>
 <tr class="even">
 <td>Runtime profile</td>
-<td>Sub-second filtering (<code><a href="../reference/cr_smc.html">cr_smc()</a></code>) and seconds for
+<td>Sub-second filtering (<code><a href="../reference/cr_smc.html">cr_smc()</a></code>) and &lt; 1s
 <code><a href="../reference/cr_smc2.html">cr_smc2()</a></code>
 </td>
 <td>Seconds to minutes per Stan model fit</td>
@@ -174,99 +174,207 @@ at C speed without a Stan toolchain.</li>
 </ul>
 </div>
 <div class="section level2">
-<h2 id="side-by-side-workflow">Side-by-side workflow<a class="anchor" aria-label="anchor" href="#side-by-side-workflow"></a>
+<h2 id="side-by-side-benchmark-and-fit">Side-by-side benchmark and fit<a class="anchor" aria-label="anchor" href="#side-by-side-benchmark-and-fit"></a>
 </h2>
-<p>In <code>EpiNow2</code>, a typical single-series real-time estimation
-call looks like this (not run here because <code>EpiNow2</code> is not
-required):</p>
+<p>We compare <code><a href="../reference/cr_smc.html">cr_smc()</a></code> + <code><a href="../reference/cr_update.html">cr_update()</a></code>,
+<code><a href="../reference/cr_smc2.html">cr_smc2()</a></code>, and <code>EpiNow2::estimate_infections()</code>
+on a 42-day Negative Binomial outbreak (<code>size = 15</code>) where
+true <span class="math inline">\(R_t\)</span> transitions linearly from
+<code>1.45</code> down to <code>0.85</code> between days 18 and 26.
+Because <code>EpiNow2</code> and <code>CmdStan</code> are optional at
+vignette build time, the benchmark script
+(<code>data-raw/compare-epinow2.R</code>) saves precomputed outputs from
+<code>EpiNow2</code> alongside exact elapsed wall-clock timings.</p>
 <div class="sourceCode" id="cb2"><pre class="downlit sourceCode r">
-<code class="sourceCode R"><span><span class="kw"><a href="https://rdrr.io/r/base/library.html" class="external-link">library</a></span><span class="op">(</span><span class="va"><a href="https://epiforecasts.io/EpiNow2/" class="external-link">EpiNow2</a></span><span class="op">)</span></span>
-<span></span>
-<span><span class="va">fit_epinow2</span> <span class="op">&lt;-</span> <span class="fu">estimate_infections</span><span class="op">(</span></span>
-<span>  data <span class="op">=</span> <span class="va">reported_cases</span>,</span>
-<span>  generation_time <span class="op">=</span> <span class="fu">generation_time_opts</span><span class="op">(</span>dist <span class="op">=</span> <span class="va">gi_dist</span><span class="op">)</span>,</span>
-<span>  delays <span class="op">=</span> <span class="fu">delay_opts</span><span class="op">(</span>dist <span class="op">=</span> <span class="va">delay_dist</span><span class="op">)</span>,</span>
-<span>  rt <span class="op">=</span> <span class="fu">rt_opts</span><span class="op">(</span>prior <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>mean <span class="op">=</span> <span class="fl">1.5</span>, sd <span class="op">=</span> <span class="fl">0.5</span><span class="op">)</span><span class="op">)</span>,</span>
-<span>  truncation <span class="op">=</span> <span class="fu">trunc_opts</span><span class="op">(</span>dist <span class="op">=</span> <span class="va">trunc_dist</span><span class="op">)</span></span>
-<span><span class="op">)</span></span></code></pre></div>
-<p>In <code>composablerecurrences</code>, you run filtering directly
-from the numeric <code>gi</code> and <code>delay</code> vectors, then
-advance online when new days arrive:</p>
-<details><summary>
-Click to expand for synthetic series setup
-</summary><div class="sourceCode" id="cb3"><pre class="downlit sourceCode r">
-<code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/base/Random.html" class="external-link">set.seed</a></span><span class="op">(</span><span class="fl">101</span><span class="op">)</span></span>
-<span><span class="va">gi</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">0.15</span>, <span class="fl">0.45</span>, <span class="fl">0.25</span>, <span class="fl">0.15</span><span class="op">)</span></span>
-<span><span class="va">delay</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">0.10</span>, <span class="fl">0.30</span>, <span class="fl">0.30</span>, <span class="fl">0.20</span>, <span class="fl">0.10</span><span class="op">)</span></span>
-<span><span class="va">days</span> <span class="op">&lt;-</span> <span class="fl">1</span><span class="op">:</span><span class="fl">30</span></span>
-<span><span class="va">rt_true</span> <span class="op">&lt;-</span> <span class="fl">1.5</span> <span class="op">-</span> <span class="fl">0.65</span> <span class="op">*</span> <span class="fu"><a href="https://rdrr.io/r/base/Extremes.html" class="external-link">pmin</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/Extremes.html" class="external-link">pmax</a></span><span class="op">(</span><span class="op">(</span><span class="va">days</span> <span class="op">-</span> <span class="fl">14</span><span class="op">)</span> <span class="op">/</span> <span class="fl">7</span>, <span class="fl">0</span><span class="op">)</span>, <span class="fl">1</span><span class="op">)</span></span>
-<span><span class="va">seed</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/cr_growth.html">cr_growth</a></span><span class="op">(</span>gi <span class="op">=</span> <span class="va">gi</span>, r0 <span class="op">=</span> <span class="va">rt_true</span><span class="op">[</span><span class="fl">1</span><span class="op">]</span>, initial_infections <span class="op">=</span> <span class="fl">40</span><span class="op">)</span><span class="op">$</span><span class="va">history</span></span>
-<span><span class="va">inf</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/cr_recurrence_simple.html">cr_recurrence_simple</a></span><span class="op">(</span>gi <span class="op">=</span> <span class="va">gi</span>, rt <span class="op">=</span> <span class="va">rt_true</span>, history <span class="op">=</span> <span class="va">seed</span><span class="op">)</span></span>
-<span><span class="va">cases</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/stats/Poisson.html" class="external-link">rpois</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/length.html" class="external-link">length</a></span><span class="op">(</span><span class="va">inf</span><span class="op">)</span>, <span class="fu"><a href="../reference/cr_convolve.html">cr_convolve</a></span><span class="op">(</span><span class="va">inf</span>, kernel <span class="op">=</span> <span class="va">delay</span>, history <span class="op">=</span> <span class="va">seed</span><span class="op">)</span><span class="op">)</span></span></code></pre></div>
-</details><div class="sourceCode" id="cb4"><pre class="downlit sourceCode r">
-<code class="sourceCode R"><span><span class="va">fit_day24</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/cr_smc.html">cr_smc</a></span><span class="op">(</span></span>
-<span>  observations <span class="op">=</span> <span class="va">cases</span><span class="op">[</span><span class="fl">1</span><span class="op">:</span><span class="fl">24</span><span class="op">]</span>,</span>
+<code class="sourceCode R"><span><span class="co"># Initial 35-day fit + 7-day online update in composablerecurrences</span></span>
+<span><span class="va">fit_smc_35</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/cr_smc.html">cr_smc</a></span><span class="op">(</span></span>
+<span>  observations <span class="op">=</span> <span class="va">cases</span><span class="op">[</span><span class="fl">1</span><span class="op">:</span><span class="fl">35</span><span class="op">]</span>,</span>
 <span>  gi <span class="op">=</span> <span class="va">gi</span>,</span>
 <span>  delay <span class="op">=</span> <span class="va">delay</span>,</span>
 <span>  obs_type <span class="op">=</span> <span class="st">"cases"</span>,</span>
-<span>  n_particles <span class="op">=</span> <span class="fl">350L</span>,</span>
+<span>  n_particles <span class="op">=</span> <span class="fl">500L</span>,</span>
 <span>  sigma_local <span class="op">=</span> <span class="fl">0.08</span>,</span>
-<span>  r0 <span class="op">=</span> <span class="fl">1.5</span>,</span>
-<span>  history <span class="op">=</span> <span class="va">seed</span></span>
+<span>  phi <span class="op">=</span> <span class="fl">0.98</span>,</span>
+<span>  r0 <span class="op">=</span> <span class="fl">1.45</span>,</span>
+<span>  history <span class="op">=</span> <span class="va">seed</span>,</span>
+<span>  nowcast_draws <span class="op">=</span> <span class="fl">0L</span></span>
+<span><span class="op">)</span></span>
+<span><span class="va">fit_smc_42</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/cr_update.html">cr_update</a></span><span class="op">(</span><span class="va">fit_smc_35</span>, <span class="va">cases</span><span class="op">[</span><span class="fl">36</span><span class="op">:</span><span class="fl">42</span><span class="op">]</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># Full joint SMC2 hyperparameter fit (estimating dispersion on [2, 50])</span></span>
+<span><span class="va">fit_smc2_42</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/cr_smc2.html">cr_smc2</a></span><span class="op">(</span></span>
+<span>  observations <span class="op">=</span> <span class="va">cases</span>,</span>
+<span>  gi <span class="op">=</span> <span class="va">gi</span>,</span>
+<span>  delay <span class="op">=</span> <span class="va">delay</span>,</span>
+<span>  obs_type <span class="op">=</span> <span class="st">"cases"</span>,</span>
+<span>  n_particles <span class="op">=</span> <span class="fl">160L</span>,</span>
+<span>  max_particles <span class="op">=</span> <span class="fl">320L</span>,</span>
+<span>  n_param_particles <span class="op">=</span> <span class="fl">32L</span>,</span>
+<span>  n_rejuvenate <span class="op">=</span> <span class="fl">2L</span>,</span>
+<span>  prior_lower <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">0.00</span>, <span class="fl">0.01</span>, <span class="fl">0.88</span>, <span class="fl">2.0</span><span class="op">)</span>,</span>
+<span>  prior_upper <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">0.06</span>, <span class="fl">0.16</span>, <span class="fl">1.00</span>, <span class="fl">50.0</span><span class="op">)</span>,</span>
+<span>  r0 <span class="op">=</span> <span class="fl">1.45</span>,</span>
+<span>  history <span class="op">=</span> <span class="va">seed</span>,</span>
+<span>  nowcast_draws <span class="op">=</span> <span class="fl">0L</span></span>
 <span><span class="op">)</span></span>
 <span></span>
-<span><span class="va">fit_day30</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/cr_update.html">cr_update</a></span><span class="op">(</span><span class="va">fit_day24</span>, <span class="va">cases</span><span class="op">[</span><span class="fl">25</span><span class="op">:</span><span class="fl">30</span><span class="op">]</span><span class="op">)</span></span></code></pre></div>
+<span><span class="co"># Matching Negative Binomial model in EpiNow2 (CmdStan HMC, 4 chains)</span></span>
+<span><span class="kw"><a href="https://rdrr.io/r/base/library.html" class="external-link">library</a></span><span class="op">(</span><span class="va"><a href="https://epiforecasts.io/EpiNow2/" class="external-link">EpiNow2</a></span><span class="op">)</span></span>
+<span><span class="va">fit_en_42</span> <span class="op">&lt;-</span> <span class="fu">estimate_infections</span><span class="op">(</span></span>
+<span>  data <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/data.frame.html" class="external-link">data.frame</a></span><span class="op">(</span>date <span class="op">=</span> <span class="va">dates</span>, confirm <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/integer.html" class="external-link">as.integer</a></span><span class="op">(</span><span class="va">cases</span><span class="op">)</span><span class="op">)</span>,</span>
+<span>  generation_time <span class="op">=</span> <span class="fu">generation_time_opts</span><span class="op">(</span></span>
+<span>    dist <span class="op">=</span> <span class="fu">NonParametric</span><span class="op">(</span>pmf <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">0</span>, <span class="va">gi</span><span class="op">)</span><span class="op">)</span></span>
+<span>  <span class="op">)</span>,</span>
+<span>  delays <span class="op">=</span> <span class="fu">delay_opts</span><span class="op">(</span>dist <span class="op">=</span> <span class="fu">NonParametric</span><span class="op">(</span>pmf <span class="op">=</span> <span class="va">delay</span><span class="op">)</span><span class="op">)</span>,</span>
+<span>  rt <span class="op">=</span> <span class="fu">rt_opts</span><span class="op">(</span>prior <span class="op">=</span> <span class="fu">LogNormal</span><span class="op">(</span>mean <span class="op">=</span> <span class="fl">1.45</span>, sd <span class="op">=</span> <span class="fl">0.3</span><span class="op">)</span><span class="op">)</span>,</span>
+<span>  obs <span class="op">=</span> <span class="fu">obs_opts</span><span class="op">(</span>family <span class="op">=</span> <span class="st">"negbin"</span>, week_effect <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span>,</span>
+<span>  stan <span class="op">=</span> <span class="fu">stan_opts</span><span class="op">(</span></span>
+<span>    samples <span class="op">=</span> <span class="fl">1000L</span>,</span>
+<span>    warmup <span class="op">=</span> <span class="fl">250L</span>,</span>
+<span>    chains <span class="op">=</span> <span class="fl">4L</span>,</span>
+<span>    cores <span class="op">=</span> <span class="fl">4L</span>,</span>
+<span>    backend <span class="op">=</span> <span class="st">"cmdstanr"</span></span>
+<span>  <span class="op">)</span>,</span>
+<span>  forecast <span class="op">=</span> <span class="fu">forecast_opts</span><span class="op">(</span>horizon <span class="op">=</span> <span class="fl">0L</span><span class="op">)</span></span>
+<span><span class="op">)</span></span></code></pre></div>
+<div class="section level3">
+<h3 id="wall-clock-runtime">Wall-clock runtime<a class="anchor" aria-label="anchor" href="#wall-clock-runtime"></a>
+</h3>
+<p>Measured on aarch64-apple-darwin23 / aarch64 using
+<code>EpiNow2</code> 1.8.0.9000 and <code>CmdStan</code> 2.40.0
+(<code>1,000</code> post-warmup HMC draws across <code>4</code> parallel
+chains):</p>
+<table class="table">
+<colgroup>
+<col width="47%">
+<col width="14%">
+<col width="16%">
+<col width="21%">
+</colgroup>
+<thead><tr class="header">
+<th align="left">Method</th>
+<th align="right">Initial 35 days</th>
+<th align="right">Add days 36 to 42</th>
+<th align="right">Total 42-day wall time</th>
+</tr></thead>
+<tbody>
+<tr class="odd">
+<td align="left">cr_smc() + cr_update()</td>
+<td align="right">0.017 s</td>
+<td align="right">0.039 s</td>
+<td align="right">0.056 s</td>
+</tr>
+<tr class="even">
+<td align="left">cr_smc2()</td>
+<td align="right">-</td>
+<td align="right">-</td>
+<td align="right">0.560 s</td>
+</tr>
+<tr class="odd">
+<td align="left">EpiNow2::estimate_infections() (4 chains, CmdStan)</td>
+<td align="right">16.862 s</td>
+<td align="right">2.962 s</td>
+<td align="right">2.962 s</td>
+</tr>
+</tbody>
+</table>
+<p>Updating an active <code><a href="../reference/cr_smc.html">cr_smc()</a></code> filter with 7 new daily
+counts takes 39 ms without re-evaluating days 1 to 35, whereas
+<code><a href="../reference/cr_smc2.html">cr_smc2()</a></code> fits all 42 days and jointly estimates
+overdispersion (median 17.0 vs true 15.0) in 0.56 s. Once compiled,
+refitting <code>EpiNow2</code> across all 42 days takes 2.96 s (16.86 s
+including first-call Stan compilation).</p>
+</div>
+<div class="section level3">
+<h3 id="posterior-r_t-and-reported-cases">Posterior <span class="math inline">\(R_t\)</span> and reported
+cases<a class="anchor" aria-label="anchor" href="#posterior-r_t-and-reported-cases"></a>
+</h3>
 <details><summary>
 Click to expand for plot code
-</summary><div class="sourceCode" id="cb5"><pre class="downlit sourceCode r">
-<code class="sourceCode R"><span><span class="va">rt_df</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/as.data.frame.html" class="external-link">as.data.frame</a></span><span class="op">(</span><span class="va">fit_day30</span>, variable <span class="op">=</span> <span class="st">"rt"</span><span class="op">)</span> <span class="op">|&gt;</span></span>
-<span>  <span class="fu"><a href="https://dplyr.tidyverse.org/reference/mutate.html" class="external-link">mutate</a></span><span class="op">(</span>truth <span class="op">=</span> <span class="va">rt_true</span><span class="op">[</span><span class="va">time</span><span class="op">]</span>, panel <span class="op">=</span> <span class="st">"Effective reproduction number"</span><span class="op">)</span></span>
+</summary><div class="sourceCode" id="cb3"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="va">methods_ord</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span></span>
+<span>  <span class="st">"cr_smc() + cr_update()"</span>,</span>
+<span>  <span class="st">"cr_smc2()"</span>,</span>
+<span>  <span class="st">"EpiNow2 (HMC)"</span></span>
+<span><span class="op">)</span></span>
+<span><span class="va">rt_plot</span> <span class="op">&lt;-</span> <span class="va">cmp</span><span class="op">$</span><span class="va">rt_df</span> <span class="op">|&gt;</span></span>
+<span>  <span class="fu"><a href="https://dplyr.tidyverse.org/reference/mutate.html" class="external-link">mutate</a></span><span class="op">(</span></span>
+<span>    method <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/factor.html" class="external-link">factor</a></span><span class="op">(</span><span class="va">method</span>, levels <span class="op">=</span> <span class="va">methods_ord</span><span class="op">)</span>,</span>
+<span>    panel <span class="op">=</span> <span class="st">"Effective reproduction number R_t"</span></span>
+<span>  <span class="op">)</span></span>
+<span><span class="va">cases_plot</span> <span class="op">&lt;-</span> <span class="va">cmp</span><span class="op">$</span><span class="va">cases_df</span> <span class="op">|&gt;</span></span>
+<span>  <span class="fu"><a href="https://dplyr.tidyverse.org/reference/mutate.html" class="external-link">mutate</a></span><span class="op">(</span></span>
+<span>    method <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/factor.html" class="external-link">factor</a></span><span class="op">(</span><span class="va">method</span>, levels <span class="op">=</span> <span class="va">methods_ord</span><span class="op">)</span>,</span>
+<span>    panel <span class="op">=</span> <span class="st">"Expected daily case reports"</span></span>
+<span>  <span class="op">)</span></span>
+<span><span class="va">truth_rt</span> <span class="op">&lt;-</span> <span class="va">cmp</span><span class="op">$</span><span class="va">obs_df</span> <span class="op">|&gt;</span></span>
+<span>  <span class="fu"><a href="https://dplyr.tidyverse.org/reference/mutate.html" class="external-link">mutate</a></span><span class="op">(</span>panel <span class="op">=</span> <span class="st">"Effective reproduction number R_t"</span><span class="op">)</span></span>
+<span><span class="va">truth_cases</span> <span class="op">&lt;-</span> <span class="va">cmp</span><span class="op">$</span><span class="va">obs_df</span> <span class="op">|&gt;</span></span>
+<span>  <span class="fu"><a href="https://dplyr.tidyverse.org/reference/mutate.html" class="external-link">mutate</a></span><span class="op">(</span>panel <span class="op">=</span> <span class="st">"Expected daily case reports"</span><span class="op">)</span></span>
 <span></span>
-<span><span class="va">rep_df</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/as.data.frame.html" class="external-link">as.data.frame</a></span><span class="op">(</span><span class="va">fit_day30</span>, variable <span class="op">=</span> <span class="st">"expected_reports"</span><span class="op">)</span> <span class="op">|&gt;</span></span>
-<span>  <span class="fu"><a href="https://dplyr.tidyverse.org/reference/mutate.html" class="external-link">mutate</a></span><span class="op">(</span>observed <span class="op">=</span> <span class="va">cases</span><span class="op">[</span><span class="va">time</span><span class="op">]</span>, panel <span class="op">=</span> <span class="st">"Expected daily reports"</span><span class="op">)</span></span>
+<span><span class="va">cols</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span></span>
+<span>  <span class="st">"cr_smc() + cr_update()"</span> <span class="op">=</span> <span class="st">"#1b6ca8"</span>,</span>
+<span>  <span class="st">"cr_smc2()"</span> <span class="op">=</span> <span class="st">"#2a9d8f"</span>,</span>
+<span>  <span class="st">"EpiNow2 (HMC)"</span> <span class="op">=</span> <span class="st">"#7b2cbf"</span></span>
+<span><span class="op">)</span></span>
 <span></span>
-<span><span class="fu"><a href="https://ggplot2.tidyverse.org/reference/ggplot.html" class="external-link">ggplot</a></span><span class="op">(</span><span class="op">)</span> <span class="op">+</span></span>
-<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/geom_ribbon.html" class="external-link">geom_ribbon</a></span><span class="op">(</span></span>
-<span>    data <span class="op">=</span> <span class="va">rt_df</span>, <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/aes.html" class="external-link">aes</a></span><span class="op">(</span>x <span class="op">=</span> <span class="va">time</span>, ymin <span class="op">=</span> <span class="va">q5</span>, ymax <span class="op">=</span> <span class="va">q95</span><span class="op">)</span>,</span>
-<span>    fill <span class="op">=</span> <span class="st">"#1b6ca8"</span>, alpha <span class="op">=</span> <span class="fl">0.2</span></span>
-<span>  <span class="op">)</span> <span class="op">+</span></span>
+<span><span class="va">p_rt</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/ggplot.html" class="external-link">ggplot</a></span><span class="op">(</span><span class="va">rt_plot</span>, <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/aes.html" class="external-link">aes</a></span><span class="op">(</span>x <span class="op">=</span> <span class="va">time</span><span class="op">)</span><span class="op">)</span> <span class="op">+</span></span>
+<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/geom_ribbon.html" class="external-link">geom_ribbon</a></span><span class="op">(</span><span class="fu"><a href="https://ggplot2.tidyverse.org/reference/aes.html" class="external-link">aes</a></span><span class="op">(</span>ymin <span class="op">=</span> <span class="va">q5</span>, ymax <span class="op">=</span> <span class="va">q95</span>, fill <span class="op">=</span> <span class="va">method</span><span class="op">)</span>, alpha <span class="op">=</span> <span class="fl">0.16</span><span class="op">)</span> <span class="op">+</span></span>
+<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/geom_path.html" class="external-link">geom_line</a></span><span class="op">(</span><span class="fu"><a href="https://ggplot2.tidyverse.org/reference/aes.html" class="external-link">aes</a></span><span class="op">(</span>y <span class="op">=</span> <span class="va">q50</span>, colour <span class="op">=</span> <span class="va">method</span><span class="op">)</span>, linewidth <span class="op">=</span> <span class="fl">0.85</span><span class="op">)</span> <span class="op">+</span></span>
 <span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/geom_path.html" class="external-link">geom_line</a></span><span class="op">(</span></span>
-<span>    data <span class="op">=</span> <span class="va">rt_df</span>, <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/aes.html" class="external-link">aes</a></span><span class="op">(</span>x <span class="op">=</span> <span class="va">time</span>, y <span class="op">=</span> <span class="va">q50</span>, colour <span class="op">=</span> <span class="st">"Estimate (90% CrI)"</span><span class="op">)</span>,</span>
-<span>    linewidth <span class="op">=</span> <span class="fl">0.9</span></span>
+<span>    data <span class="op">=</span> <span class="va">truth_rt</span>,</span>
+<span>    <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/aes.html" class="external-link">aes</a></span><span class="op">(</span>x <span class="op">=</span> <span class="va">time</span>, y <span class="op">=</span> <span class="va">rt_true</span>, linetype <span class="op">=</span> <span class="st">"True R_t"</span><span class="op">)</span>,</span>
+<span>    colour <span class="op">=</span> <span class="st">"grey15"</span>,</span>
+<span>    linewidth <span class="op">=</span> <span class="fl">0.85</span></span>
 <span>  <span class="op">)</span> <span class="op">+</span></span>
-<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/geom_path.html" class="external-link">geom_line</a></span><span class="op">(</span></span>
-<span>    data <span class="op">=</span> <span class="va">rt_df</span>, <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/aes.html" class="external-link">aes</a></span><span class="op">(</span>x <span class="op">=</span> <span class="va">time</span>, y <span class="op">=</span> <span class="va">truth</span>, colour <span class="op">=</span> <span class="st">"True R_t"</span><span class="op">)</span>,</span>
-<span>    linewidth <span class="op">=</span> <span class="fl">0.9</span>, linetype <span class="op">=</span> <span class="st">"dashed"</span></span>
-<span>  <span class="op">)</span> <span class="op">+</span></span>
-<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/geom_ribbon.html" class="external-link">geom_ribbon</a></span><span class="op">(</span></span>
-<span>    data <span class="op">=</span> <span class="va">rep_df</span>, <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/aes.html" class="external-link">aes</a></span><span class="op">(</span>x <span class="op">=</span> <span class="va">time</span>, ymin <span class="op">=</span> <span class="va">q5</span>, ymax <span class="op">=</span> <span class="va">q95</span><span class="op">)</span>,</span>
-<span>    fill <span class="op">=</span> <span class="st">"#1b6ca8"</span>, alpha <span class="op">=</span> <span class="fl">0.2</span></span>
-<span>  <span class="op">)</span> <span class="op">+</span></span>
-<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/geom_path.html" class="external-link">geom_line</a></span><span class="op">(</span></span>
-<span>    data <span class="op">=</span> <span class="va">rep_df</span>, <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/aes.html" class="external-link">aes</a></span><span class="op">(</span>x <span class="op">=</span> <span class="va">time</span>, y <span class="op">=</span> <span class="va">q50</span>, colour <span class="op">=</span> <span class="st">"Estimate (90% CrI)"</span><span class="op">)</span>,</span>
-<span>    linewidth <span class="op">=</span> <span class="fl">0.9</span></span>
-<span>  <span class="op">)</span> <span class="op">+</span></span>
-<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/geom_point.html" class="external-link">geom_point</a></span><span class="op">(</span></span>
-<span>    data <span class="op">=</span> <span class="va">rep_df</span>, <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/aes.html" class="external-link">aes</a></span><span class="op">(</span>x <span class="op">=</span> <span class="va">time</span>, y <span class="op">=</span> <span class="va">observed</span>, colour <span class="op">=</span> <span class="st">"Observed cases"</span><span class="op">)</span>,</span>
-<span>    size <span class="op">=</span> <span class="fl">1.6</span></span>
-<span>  <span class="op">)</span> <span class="op">+</span></span>
-<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/geom_abline.html" class="external-link">geom_vline</a></span><span class="op">(</span>xintercept <span class="op">=</span> <span class="fl">24</span>, linetype <span class="op">=</span> <span class="st">"dotted"</span>, colour <span class="op">=</span> <span class="st">"grey55"</span><span class="op">)</span> <span class="op">+</span></span>
-<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/facet_wrap.html" class="external-link">facet_wrap</a></span><span class="op">(</span><span class="op">~</span><span class="va">panel</span>, scales <span class="op">=</span> <span class="st">"free_y"</span>, ncol <span class="op">=</span> <span class="fl">1L</span><span class="op">)</span> <span class="op">+</span></span>
-<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/scale_manual.html" class="external-link">scale_colour_manual</a></span><span class="op">(</span></span>
-<span>    values <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span></span>
-<span>      <span class="st">"Estimate (90% CrI)"</span> <span class="op">=</span> <span class="st">"#1b6ca8"</span>,</span>
-<span>      <span class="st">"True R_t"</span> <span class="op">=</span> <span class="st">"#d95f02"</span>,</span>
-<span>      <span class="st">"Observed cases"</span> <span class="op">=</span> <span class="st">"grey30"</span></span>
-<span>    <span class="op">)</span>,</span>
-<span>    name <span class="op">=</span> <span class="cn">NULL</span></span>
-<span>  <span class="op">)</span> <span class="op">+</span></span>
+<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/geom_abline.html" class="external-link">geom_vline</a></span><span class="op">(</span>xintercept <span class="op">=</span> <span class="fl">35</span>, linetype <span class="op">=</span> <span class="st">"dotted"</span>, colour <span class="op">=</span> <span class="st">"grey55"</span><span class="op">)</span> <span class="op">+</span></span>
+<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/facet_wrap.html" class="external-link">facet_wrap</a></span><span class="op">(</span><span class="op">~</span><span class="va">method</span>, nrow <span class="op">=</span> <span class="fl">1L</span><span class="op">)</span> <span class="op">+</span></span>
+<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/scale_manual.html" class="external-link">scale_colour_manual</a></span><span class="op">(</span>values <span class="op">=</span> <span class="va">cols</span>, guide <span class="op">=</span> <span class="st">"none"</span><span class="op">)</span> <span class="op">+</span></span>
+<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/scale_manual.html" class="external-link">scale_fill_manual</a></span><span class="op">(</span>values <span class="op">=</span> <span class="va">cols</span>, guide <span class="op">=</span> <span class="st">"none"</span><span class="op">)</span> <span class="op">+</span></span>
+<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/scale_manual.html" class="external-link">scale_linetype_manual</a></span><span class="op">(</span>values <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"True R_t"</span> <span class="op">=</span> <span class="st">"dashed"</span><span class="op">)</span>, name <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span> <span class="op">+</span></span>
 <span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/labs.html" class="external-link">labs</a></span><span class="op">(</span></span>
-<span>    title <span class="op">=</span> <span class="st">"Initial cr_smc() to day 24, updated online to day 30"</span>,</span>
-<span>    x <span class="op">=</span> <span class="st">"Day"</span>, y <span class="op">=</span> <span class="cn">NULL</span></span>
+<span>    title <span class="op">=</span> <span class="st">"Posterior R_t (90% CrI) across methods"</span>,</span>
+<span>    x <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>    y <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/expression.html" class="external-link">expression</a></span><span class="op">(</span><span class="va">R</span><span class="op">[</span><span class="va">t</span><span class="op">]</span><span class="op">)</span></span>
 <span>  <span class="op">)</span> <span class="op">+</span></span>
-<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/ggtheme.html" class="external-link">theme_minimal</a></span><span class="op">(</span>base_size <span class="op">=</span> <span class="fl">11</span><span class="op">)</span> <span class="op">+</span></span>
-<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/theme.html" class="external-link">theme</a></span><span class="op">(</span>legend.position <span class="op">=</span> <span class="st">"top"</span>, panel.grid.minor <span class="op">=</span> <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/element.html" class="external-link">element_blank</a></span><span class="op">(</span><span class="op">)</span><span class="op">)</span></span></code></pre></div>
-</details><p><img src="comparing-with-epinow2_files/figure-html/cr-example-plot-1.png" class="r-plt" alt="Filtered Rt and expected case reports from cr_smc and cr_update." width="652.8"></p>
+<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/ggtheme.html" class="external-link">theme_minimal</a></span><span class="op">(</span>base_size <span class="op">=</span> <span class="fl">10.5</span><span class="op">)</span> <span class="op">+</span></span>
+<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/theme.html" class="external-link">theme</a></span><span class="op">(</span>legend.position <span class="op">=</span> <span class="st">"top"</span>, panel.grid.minor <span class="op">=</span> <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/element.html" class="external-link">element_blank</a></span><span class="op">(</span><span class="op">)</span><span class="op">)</span></span>
+<span></span>
+<span><span class="va">p_cases</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/ggplot.html" class="external-link">ggplot</a></span><span class="op">(</span><span class="va">cases_plot</span>, <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/aes.html" class="external-link">aes</a></span><span class="op">(</span>x <span class="op">=</span> <span class="va">time</span><span class="op">)</span><span class="op">)</span> <span class="op">+</span></span>
+<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/geom_point.html" class="external-link">geom_point</a></span><span class="op">(</span></span>
+<span>    data <span class="op">=</span> <span class="va">truth_cases</span>,</span>
+<span>    <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/aes.html" class="external-link">aes</a></span><span class="op">(</span>x <span class="op">=</span> <span class="va">time</span>, y <span class="op">=</span> <span class="va">cases</span>, shape <span class="op">=</span> <span class="st">"Observed cases"</span><span class="op">)</span>,</span>
+<span>    colour <span class="op">=</span> <span class="st">"grey35"</span>,</span>
+<span>    size <span class="op">=</span> <span class="fl">1.2</span></span>
+<span>  <span class="op">)</span> <span class="op">+</span></span>
+<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/geom_ribbon.html" class="external-link">geom_ribbon</a></span><span class="op">(</span><span class="fu"><a href="https://ggplot2.tidyverse.org/reference/aes.html" class="external-link">aes</a></span><span class="op">(</span>ymin <span class="op">=</span> <span class="va">q5</span>, ymax <span class="op">=</span> <span class="va">q95</span>, fill <span class="op">=</span> <span class="va">method</span><span class="op">)</span>, alpha <span class="op">=</span> <span class="fl">0.16</span><span class="op">)</span> <span class="op">+</span></span>
+<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/geom_path.html" class="external-link">geom_line</a></span><span class="op">(</span><span class="fu"><a href="https://ggplot2.tidyverse.org/reference/aes.html" class="external-link">aes</a></span><span class="op">(</span>y <span class="op">=</span> <span class="va">q50</span>, colour <span class="op">=</span> <span class="va">method</span><span class="op">)</span>, linewidth <span class="op">=</span> <span class="fl">0.85</span><span class="op">)</span> <span class="op">+</span></span>
+<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/geom_abline.html" class="external-link">geom_vline</a></span><span class="op">(</span>xintercept <span class="op">=</span> <span class="fl">35</span>, linetype <span class="op">=</span> <span class="st">"dotted"</span>, colour <span class="op">=</span> <span class="st">"grey55"</span><span class="op">)</span> <span class="op">+</span></span>
+<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/facet_wrap.html" class="external-link">facet_wrap</a></span><span class="op">(</span><span class="op">~</span><span class="va">method</span>, nrow <span class="op">=</span> <span class="fl">1L</span><span class="op">)</span> <span class="op">+</span></span>
+<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/scale_manual.html" class="external-link">scale_colour_manual</a></span><span class="op">(</span>values <span class="op">=</span> <span class="va">cols</span>, guide <span class="op">=</span> <span class="st">"none"</span><span class="op">)</span> <span class="op">+</span></span>
+<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/scale_manual.html" class="external-link">scale_fill_manual</a></span><span class="op">(</span>values <span class="op">=</span> <span class="va">cols</span>, guide <span class="op">=</span> <span class="st">"none"</span><span class="op">)</span> <span class="op">+</span></span>
+<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/scale_manual.html" class="external-link">scale_shape_manual</a></span><span class="op">(</span>values <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"Observed cases"</span> <span class="op">=</span> <span class="fl">16L</span><span class="op">)</span>, name <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span> <span class="op">+</span></span>
+<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/labs.html" class="external-link">labs</a></span><span class="op">(</span></span>
+<span>    title <span class="op">=</span> <span class="st">"Expected daily reports (90% CrI)"</span>,</span>
+<span>    x <span class="op">=</span> <span class="st">"Day"</span>,</span>
+<span>    y <span class="op">=</span> <span class="st">"Daily cases"</span></span>
+<span>  <span class="op">)</span> <span class="op">+</span></span>
+<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/ggtheme.html" class="external-link">theme_minimal</a></span><span class="op">(</span>base_size <span class="op">=</span> <span class="fl">10.5</span><span class="op">)</span> <span class="op">+</span></span>
+<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/theme.html" class="external-link">theme</a></span><span class="op">(</span>legend.position <span class="op">=</span> <span class="st">"bottom"</span>, panel.grid.minor <span class="op">=</span> <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/element.html" class="external-link">element_blank</a></span><span class="op">(</span><span class="op">)</span><span class="op">)</span></span>
+<span></span>
+<span><span class="fu">grid</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/r/grid/grid.newpage.html" class="external-link">grid.newpage</a></span><span class="op">(</span><span class="op">)</span></span>
+<span><span class="fu">grid</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/r/grid/viewports.html" class="external-link">pushViewport</a></span><span class="op">(</span><span class="fu">grid</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/r/grid/viewport.html" class="external-link">viewport</a></span><span class="op">(</span>layout <span class="op">=</span> <span class="fu">grid</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/r/grid/grid.layout.html" class="external-link">grid.layout</a></span><span class="op">(</span><span class="fl">2</span>, <span class="fl">1</span><span class="op">)</span><span class="op">)</span><span class="op">)</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/base/print.html" class="external-link">print</a></span><span class="op">(</span><span class="va">p_rt</span>, vp <span class="op">=</span> <span class="fu">grid</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/r/grid/viewport.html" class="external-link">viewport</a></span><span class="op">(</span>layout.pos.row <span class="op">=</span> <span class="fl">1</span>, layout.pos.col <span class="op">=</span> <span class="fl">1</span><span class="op">)</span><span class="op">)</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/base/print.html" class="external-link">print</a></span><span class="op">(</span><span class="va">p_cases</span>, vp <span class="op">=</span> <span class="fu">grid</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/r/grid/viewport.html" class="external-link">viewport</a></span><span class="op">(</span>layout.pos.row <span class="op">=</span> <span class="fl">2</span>, layout.pos.col <span class="op">=</span> <span class="fl">1</span><span class="op">)</span><span class="op">)</span></span></code></pre></div>
+</details><p><img src="comparing-with-epinow2_files/figure-html/epinow2-plot-1.png" class="r-plt" alt="Comparison of posterior Rt and expected daily cases from cr_smc plus cr_update, cr_smc2, and EpiNow2 against true simulated values." width="672"></p>
+<p>Both <code><a href="../reference/cr_smc.html">cr_smc()</a></code> / <code><a href="../reference/cr_smc2.html">cr_smc2()</a></code> and
+<code>EpiNow2</code> recover the trajectory from <code>1.45</code> to
+<code>0.85</code> and fit daily case reports closely.
+<code>EpiNow2</code> yields a smooth Gaussian process curve across the
+transition, whereas the state-space random walk in <code><a href="../reference/cr_smc.html">cr_smc()</a></code>
+/ <code><a href="../reference/cr_smc2.html">cr_smc2()</a></code> tracks sharper step changes with wider particle
+uncertainty and fast incremental updates.</p>
+</div>
 </div>
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>
     </nav></aside>

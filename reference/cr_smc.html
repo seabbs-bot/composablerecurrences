@@ -84,7 +84,7 @@ by <code>cr_recurrence_step_particles</code> and <code>cr_contributions</code>.<
 <span>  phi <span class="op">=</span> <span class="fl">1</span>,</span>
 <span>  r0 <span class="op">=</span> <span class="fl">1</span>,</span>
 <span>  init_sd <span class="op">=</span> <span class="fl">0.25</span>,</span>
-<span>  dispersion <span class="op">=</span> <span class="fl">0</span>,</span>
+<span>  dispersion <span class="op">=</span> <span class="fl">10</span>,</span>
 <span>  ascertainment <span class="op">=</span> <span class="fl">1</span>,</span>
 <span>  history <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  imports <span class="op">=</span> <span class="cn">NULL</span>,</span>
@@ -165,7 +165,8 @@ gives a random walk; <code>&lt; 1</code> reverts towards <code>log(r0)</code>).<
 
 <dt id="arg-dispersion">dispersion<a class="anchor" aria-label="anchor" href="#arg-dispersion"></a></dt>
 <dd><p>Observation overdispersion (<code>0</code> for Poisson, <code>&gt; 0</code> for
-Negative Binomial size parameter <code>phi</code>).</p></dd>
+Negative Binomial size parameter <code>phi</code>; <code>10.0</code> Negative Binomial by
+default).</p></dd>
 
 
 <dt id="arg-ascertainment">ascertainment<a class="anchor" aria-label="anchor" href="#arg-ascertainment"></a></dt>
@@ -221,7 +222,7 @@ for online updating via <code><a href="cr_update.html">cr_update()</a></code>.</
 <span class="r-in"><span><span class="va">fit</span> <span class="op">&lt;-</span> <span class="fu">cr_smc</span><span class="op">(</span><span class="va">obs</span>, gi <span class="op">=</span> <span class="va">gi</span>, delay <span class="op">=</span> <span class="va">delay</span>, n_particles <span class="op">=</span> <span class="fl">200L</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="va">fit</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> &lt;cr_smc_fit&gt; 1 strata x 25 time steps (aggregated cases, 200 particles)</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   Marginal log-likelihood: -89.89 | Min/median ESS: 32.9 / 108.9</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   Marginal log-likelihood: -98.49 | Min/median ESS: 73.0 / 128.2</span>
 </code></pre></div>
     </div>
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>

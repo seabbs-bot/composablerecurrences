@@ -195,7 +195,7 @@ matching the coupled initial reproduction numbers. Then
 <span>  indexing <span class="op">=</span> <span class="st">"primary"</span></span>
 <span><span class="op">)</span></span>
 <span><span class="va">full_tri</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/array.html" class="external-link">array</a></span><span class="op">(</span></span>
-<span>  <span class="fu">stats</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/r/stats/Poisson.html" class="external-link">rpois</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/length.html" class="external-link">length</a></span><span class="op">(</span><span class="va">full_exp</span><span class="op">)</span>, <span class="fu"><a href="https://rdrr.io/r/base/double.html" class="external-link">as.double</a></span><span class="op">(</span><span class="va">full_exp</span><span class="op">)</span><span class="op">)</span>,</span>
+<span>  <span class="fu">stats</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/r/stats/NegBinomial.html" class="external-link">rnbinom</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/length.html" class="external-link">length</a></span><span class="op">(</span><span class="va">full_exp</span><span class="op">)</span>, mu <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/double.html" class="external-link">as.double</a></span><span class="op">(</span><span class="va">full_exp</span><span class="op">)</span>, size <span class="op">=</span> <span class="fl">15</span><span class="op">)</span>,</span>
 <span>  dim <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/dim.html" class="external-link">dim</a></span><span class="op">(</span><span class="va">full_exp</span><span class="op">)</span></span>
 <span><span class="op">)</span></span>
 <span><span class="va">tri_day28</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/cr_table_contributions.html">cr_table_contributions</a></span><span class="op">(</span><span class="va">full_tri</span>, stop <span class="op">=</span> <span class="va">n_days</span><span class="op">)</span></span>
@@ -265,9 +265,10 @@ matrix to <code><a href="../reference/cr_smc.html">cr_smc()</a></code> as if rep
 <h3 id="truncation">Fit a model accounting for right truncation<a class="anchor" aria-label="anchor" href="#truncation"></a>
 </h3>
 <p>When passing <code>tri_day28</code> with
-<code>obs_type = "triangle"</code>, <code><a href="../reference/cr_smc2.html">cr_smc2()</a></code> evaluates the
-Poisson/negative-binomial likelihood strictly over reported cells
-<code>s + l &lt;= T</code>. At the same time it estimates <span class="math inline">\(\theta = (\sigma_{\text{global}},
+<code>obs_type = "triangle"</code>, <code><a href="../reference/cr_smc2.html">cr_smc2()</a></code> evaluates a
+Negative Binomial likelihood by default over reported cells
+<code>s + l &lt;= T</code> (set <code>dispersion</code> to
+<code>0</code> for Poisson). At the same time it estimates <span class="math inline">\(\theta = (\sigma_{\text{global}},
 \sigma_{\text{local}}, \phi, \text{dispersion})\)</span>, adapts the
 inner particle count up to <code>max_particles</code> when rejuvenation
 acceptance drops below <code>min_accept_rate</code>, and draws completed
@@ -283,19 +284,19 @@ nowcasts.</p>
 <span>  min_accept_rate <span class="op">=</span> <span class="fl">0.2</span>,</span>
 <span>  n_param_particles <span class="op">=</span> <span class="fl">24L</span>,</span>
 <span>  n_rejuvenate <span class="op">=</span> <span class="fl">2L</span>,</span>
-<span>  prior_lower <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">0.01</span>, <span class="fl">0.01</span>, <span class="fl">0.90</span>, <span class="fl">0.0</span><span class="op">)</span>,</span>
-<span>  prior_upper <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">0.08</span>, <span class="fl">0.16</span>, <span class="fl">1.00</span>, <span class="fl">0.0</span><span class="op">)</span>,</span>
+<span>  prior_lower <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">0.01</span>, <span class="fl">0.01</span>, <span class="fl">0.90</span>, <span class="fl">2.0</span><span class="op">)</span>,</span>
+<span>  prior_upper <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">0.08</span>, <span class="fl">0.16</span>, <span class="fl">1.00</span>, <span class="fl">50.0</span><span class="op">)</span>,</span>
 <span>  mixing <span class="op">=</span> <span class="va">mix</span>,</span>
 <span>  r0 <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">1.45</span>, <span class="fl">1.25</span><span class="op">)</span>,</span>
 <span>  history <span class="op">=</span> <span class="va">seed_hist</span>,</span>
 <span>  nowcast_draws <span class="op">=</span> <span class="fl">80L</span></span>
 <span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/summary.html" class="external-link">summary</a></span><span class="op">(</span><span class="va">fit_tri</span><span class="op">)</span><span class="op">$</span><span class="va">theta</span></span>
-<span><span class="co">#&gt;      parameter       mean          sd         q5        q50        q95</span></span>
-<span><span class="co">#&gt; 1 sigma_global 0.06064706 0.009184525 0.04981200 0.06200966 0.06925868</span></span>
-<span><span class="co">#&gt; 2  sigma_local 0.08790124 0.019631401 0.04944866 0.09287980 0.11093331</span></span>
-<span><span class="co">#&gt; 3          phi 0.97348290 0.007341169 0.96457761 0.97543903 0.97933794</span></span>
-<span><span class="co">#&gt; 4   dispersion 0.00000000 0.000000000 0.00000000 0.00000000 0.00000000</span></span></code></pre></div>
+<span><span class="co">#&gt;      parameter        mean          sd          q5         q50         q95</span></span>
+<span><span class="co">#&gt; 1 sigma_global  0.03878205 0.020320798  0.02366077  0.02366077  0.06720069</span></span>
+<span><span class="co">#&gt; 2  sigma_local  0.09086956 0.014279338  0.07890389  0.07890389  0.10999697</span></span>
+<span><span class="co">#&gt; 3          phi  0.96624907 0.005719812  0.95436214  0.96769813  0.97104772</span></span>
+<span><span class="co">#&gt; 4   dispersion 17.17861426 1.683010488 15.04396397 18.13094479 18.50176785</span></span></code></pre></div>
 </div>
 </div>
 <div class="section level2">

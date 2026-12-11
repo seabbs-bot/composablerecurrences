@@ -21,8 +21,8 @@ cr_smc2(
   min_accept_rate = 0.2,
   n_param_particles = 48L,
   n_rejuvenate = 2L,
-  prior_lower = c(0, 0.01, 0.85, 0),
-  prior_upper = c(0.15, 0.25, 1, 0),
+  prior_lower = c(0, 0.01, 0.85, 2),
+  prior_upper = c(0.15, 0.25, 1, 50),
   proposal_sd = NULL,
   mixing = "independent",
   epsilon = 0.1,
@@ -96,12 +96,15 @@ cr_smc2(
 - prior_lower:
 
   Named or length-4 numeric vector giving uniform prior lower bounds for
-  `(sigma_global, sigma_local, phi, dispersion)`.
+  `(sigma_global, sigma_local, phi, dispersion)`. Defaults to
+  `c(0.0, 0.01, 0.85, 2.0)` for Negative Binomial counts; set the fourth
+  entry of both bounds to `0.0` for Poisson.
 
 - prior_upper:
 
   Named or length-4 numeric vector giving uniform prior upper bounds for
-  `(sigma_global, sigma_local, phi, dispersion)`.
+  `(sigma_global, sigma_local, phi, dispersion)`. Defaults to
+  `c(0.15, 0.25, 1.0, 50.0)`.
 
 - proposal_sd:
 

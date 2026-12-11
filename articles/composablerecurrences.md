@@ -119,7 +119,7 @@ full_exp <- cr_contributions(
   indexing = "primary"
 )
 full_tri <- array(
-  stats::rpois(length(full_exp), as.double(full_exp)),
+  stats::rnbinom(length(full_exp), mu = as.double(full_exp), size = 15),
   dim = dim(full_exp)
 )
 tri_day28 <- cr_table_contributions(full_tri, stop = n_days)
@@ -199,10 +199,10 @@ fit_naive <- cr_smc(
 
 When passing `tri_day28` with `obs_type = "triangle"`,
 [`cr_smc2()`](https://seabbs-bot.github.io/composablerecurrences/reference/cr_smc2.md)
-evaluates the Poisson/negative-binomial likelihood strictly over
-reported cells `s + l <= T`. At the same time it estimates \\\theta =
-(\sigma\_{\text{global}}, \sigma\_{\text{local}}, \phi,
-\text{dispersion})\\, adapts the inner particle count up to
+evaluates a Negative Binomial likelihood by default over reported cells
+`s + l <= T` (set `dispersion` to `0` for Poisson). At the same time it
+estimates \\\theta = (\sigma\_{\text{global}}, \sigma\_{\text{local}},
+\phi, \text{dispersion})\\, adapts the inner particle count up to
 `max_particles` when rejuvenation acceptance drops below
 `min_accept_rate`, and draws completed nowcasts.
 
@@ -218,19 +218,19 @@ fit_tri <- cr_smc2(
   min_accept_rate = 0.2,
   n_param_particles = 24L,
   n_rejuvenate = 2L,
-  prior_lower = c(0.01, 0.01, 0.90, 0.0),
-  prior_upper = c(0.08, 0.16, 1.00, 0.0),
+  prior_lower = c(0.01, 0.01, 0.90, 2.0),
+  prior_upper = c(0.08, 0.16, 1.00, 50.0),
   mixing = mix,
   r0 = c(1.45, 1.25),
   history = seed_hist,
   nowcast_draws = 80L
 )
 summary(fit_tri)$theta
-#>      parameter       mean          sd         q5        q50        q95
-#> 1 sigma_global 0.06064706 0.009184525 0.04981200 0.06200966 0.06925868
-#> 2  sigma_local 0.08790124 0.019631401 0.04944866 0.09287980 0.11093331
-#> 3          phi 0.97348290 0.007341169 0.96457761 0.97543903 0.97933794
-#> 4   dispersion 0.00000000 0.000000000 0.00000000 0.00000000 0.00000000
+#>      parameter        mean          sd          q5         q50         q95
+#> 1 sigma_global  0.03878205 0.020320798  0.02366077  0.02366077  0.06720069
+#> 2  sigma_local  0.09086956 0.014279338  0.07890389  0.07890389  0.10999697
+#> 3          phi  0.96624907 0.005719812  0.95436214  0.96769813  0.97104772
+#> 4   dispersion 17.17861426 1.683010488 15.04396397 18.13094479 18.50176785
 ```
 
 ## Compare the two models against truth

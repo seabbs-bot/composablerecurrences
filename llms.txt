@@ -56,11 +56,11 @@ has a finite susceptible population, and a share of infections is
 reported after a delay. The reproduction number falls linearly across
 all three towns between days 50 and 56:
 
-\\ \begin{aligned} v\_{t,i} &= R\_{t,i} \sum\_{j=1}^{3} K\_{ij}
+\\\begin{aligned} v\_{t,i} &= R\_{t,i} \sum\_{j=1}^{3} K\_{ij}
 \sum\_{l=1}^{L} g_l \\ I\_{t-l,j}, \\ I\_{t,i} &= S\_{t-1,i} \big(1 -
 e^{-v\_{t,i} / N_i}\big), \qquad S\_{t,i} = S\_{t-1,i} \\ e^{-v\_{t,i} /
 N_i}, \\ C\_{t,i} &= \rho \sum\_{l=0}^{L_w - 1} w_l \\ I\_{t-l,i},
-\end{aligned} \\
+\end{aligned}\\
 
 where \\I\_{t,i}\\ is daily infections in town \\i\\, \\S\_{t,i}\\ is
 the remaining susceptible pool starting at \\N_i\\, and \\C\_{t,i}\\ is
@@ -137,8 +137,6 @@ ggplot(df_sim, aes(x = day, y = count, colour = series, linetype = series)) +
 an intervention between days 50 and
 56.](reference/figures/README-three-towns-1.png)
 
-plot of chunk three-towns
-
 Given right-truncated reporting-triangle observations up to an
 assessment day,
 [`cr_smc()`](https://seabbs-bot.github.io/composablerecurrences/reference/cr_smc.md)
@@ -159,7 +157,7 @@ exp_full <- cr_contributions(
   indexing = "primary"
 )
 obs_full <- array(
-  rpois(length(exp_full), as.double(exp_full)),
+  rnbinom(length(exp_full), mu = as.double(exp_full), size = 15),
   dim = dim(exp_full)
 )
 obs_tri <- cr_table_contributions(obs_full, stop = 40L)
@@ -265,20 +263,23 @@ print(p_nc, vp = grid::viewport(layout.pos.row = 1, layout.pos.col = 2))
 ![Posterior Town A reproduction number and right-truncated nowcast at
 day 40.](reference/figures/README-smc-preview-1.png)
 
-plot of chunk smc-preview
+## Real-time nowcasting and SMC2 taster
 
-## Online updating in real time
+The package includes a lightweight C-level sequential Monte Carlo taster
+([`cr_smc()`](https://seabbs-bot.github.io/composablerecurrences/reference/cr_smc.md),
+[`cr_smc2()`](https://seabbs-bot.github.io/composablerecurrences/reference/cr_smc2.md),
+and
+[`cr_update()`](https://seabbs-bot.github.io/composablerecurrences/reference/cr_update.md))
+built directly on its recurrence and reporting-triangle operators. It
+uses Negative Binomial observations by default (`dispersion = 0` selects
+Poisson) and updates both latent \\R_t\\ and right-truncated case
+nowcasts as new reporting horizons arrive:
 
-[`cr_smc2()`](https://seabbs-bot.github.io/composablerecurrences/reference/cr_smc2.md)
-learns static hyperparameters and initialises the particle ensemble, and
-[`cr_update()`](https://seabbs-bot.github.io/composablerecurrences/reference/cr_update.md)
-advances it step by step as new batches of case reports arrive without
-refitting historical days:
+![Real-time Negative Binomial SMC2 nowcasts and Rt estimates across
+reporting horizons](reference/figures/realtime-smc2.gif)
 
-![Online SMC2 updating across arriving case
-batches](reference/figures/realtime-smc2.gif)
-
-Online SMC2 updating across arriving case batches
+Real-time Negative Binomial SMC2 nowcasts and Rt estimates across
+reporting horizons
 
 ## Where to learn more
 
