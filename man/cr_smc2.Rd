@@ -104,7 +104,8 @@ observations and \code{r0}.}
 \value{
 An S3 object of class \code{c("cr_smc2_fit", "cr_smc_fit")} containing
 \code{theta_draws} (\verb{4 x M} matrix with rownames), \code{log_evidence},
-\code{outer_ess}, \code{accept_rate}, and smoothed latent state and nowcast draws.
+\code{outer_ess}, \code{accept_rate}, \code{initial_n_particles}, \code{n_expansions}, the
+expanded final \code{n_particles}, and smoothed latent state and nowcast draws.
 }
 \description{
 Runs sequential Monte Carlo squared (SMC2) in C over outer hyperparameter

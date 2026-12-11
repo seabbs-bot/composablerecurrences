@@ -1,10 +1,17 @@
+---
+output:
+  github_document:
+    html_preview: false
+    pandoc_args: ["--wrap=preserve"]
+---
 
 <!-- README.md is generated from README.Rmd. Please edit that file -->
+
+
 
 # composablerecurrences <a href="https://seabbs-bot.github.io/composablerecurrences/"><img src="man/figures/logo.png" align="right" height="139" alt="composablerecurrences website" /></a>
 
 <!-- badges: start -->
-
 [![Lifecycle: experimental](https://img.shields.io/badge/lifecycle-experimental-orange.svg)](https://lifecycle.r-lib.org/articles/stages.html#experimental)
 [![R-CMD-check](https://github.com/seabbs-bot/composablerecurrences/actions/workflows/R-CMD-check.yaml/badge.svg?branch=main)](https://github.com/seabbs-bot/composablerecurrences/actions/workflows/R-CMD-check.yaml)
 [![Codecov test coverage](https://codecov.io/gh/seabbs-bot/composablerecurrences/branch/main/graph/badge.svg)](https://app.codecov.io/gh/seabbs-bot/composablerecurrences)
@@ -29,12 +36,14 @@ Composable recurrences, reporting triangles, and real-time sequential Monte Carl
 
 Install the development version from GitHub:
 
+
 ``` r
 # install.packages("remotes")
 remotes::install_github("seabbs-bot/composablerecurrences")
 ```
 
 Once published on R-universe, binary builds install directly with `install.packages()`:
+
 
 ``` r
 install.packages(
@@ -52,21 +61,19 @@ Consider an outbreak across three towns connected by travel.
 Each town has a finite susceptible population, and a share of infections is reported after a delay.
 The reproduction number falls linearly across all three towns between days 50 and 56:
 
-$$\begin{aligned}
+$$
+\begin{aligned}
 v_{t,i} &= R_{t,i} \sum_{j=1}^{3} K_{ij} \sum_{l=1}^{L} g_l \, I_{t-l,j}, \\
 I_{t,i} &= S_{t-1,i} \big(1 - e^{-v_{t,i} / N_i}\big), \qquad S_{t,i} = S_{t-1,i} \, e^{-v_{t,i} / N_i}, \\
 C_{t,i} &= \rho \sum_{l=0}^{L_w - 1} w_l \, I_{t-l,i},
-\end{aligned}$$
+\end{aligned}
+$$
 
 where $I_{t,i}$ is daily infections in town $i$, $S_{t,i}$ is the remaining susceptible pool starting at $N_i$, and $C_{t,i}$ is expected reports with ascertainment $\rho = 0.4$.
 Town A starts with 10 infections per day on each of the six days before day 1, and towns B and C start at zero.
 
-<details>
 
-<summary>
-
-Click to expand for spatial coupling and parameter setup
-</summary>
+<details><summary>Click to expand for spatial coupling and parameter setup</summary>
 
 ``` r
 library(composablerecurrences)
@@ -89,7 +96,10 @@ rt <- matrix(
 )
 ```
 
+
+
 </details>
+
 
 ``` r
 sim <- cr_recurrence_depletion(
@@ -98,12 +108,8 @@ sim <- cr_recurrence_depletion(
 reports <- cr_convolve(sim$values, kernel = delay, gain = 0.4, history = seed)
 ```
 
-<details>
 
-<summary>
-
-Click to expand for plot code
-</summary>
+<details><summary>Click to expand for plot code</summary>
 
 ``` r
 towns <- c("Town A", "Town B", "Town C")
@@ -135,18 +141,18 @@ ggplot(df_sim, aes(x = day, y = count, colour = series, linetype = series)) +
   theme(legend.position = "top", panel.grid.minor = element_blank())
 ```
 
-</details>
 
+
+</details>
+<div class="figure">
 <img src="man/figures/README-three-towns-1.png" alt="Daily infections and delayed reports across three coupled towns with an intervention between days 50 and 56." width="100%" />
+<p class="caption">plot of chunk three-towns</p>
+</div>
 
 Given right-truncated reporting-triangle observations up to an assessment day, `cr_smc()` jointly filters latent $R_{t,i}$ and nowcasts unreported delayed cases:
 
-<details>
 
-<summary>
-
-Click to expand for reporting-triangle simulation
-</summary>
+<details><summary>Click to expand for reporting-triangle simulation</summary>
 
 ``` r
 set.seed(42)
@@ -165,7 +171,10 @@ obs_full <- array(
 obs_tri <- cr_table_contributions(obs_full, stop = 40L)
 ```
 
+
+
 </details>
+
 
 ``` r
 fit <- cr_smc(
@@ -184,12 +193,8 @@ fit <- cr_smc(
 )
 ```
 
-<details>
 
-<summary>
-
-Click to expand for plot code
-</summary>
+<details><summary>Click to expand for plot code</summary>
 
 ``` r
 rt_a <- as.data.frame(fit, variable = "rt") |>
@@ -267,22 +272,23 @@ print(p_rt, vp = grid::viewport(layout.pos.row = 1, layout.pos.col = 1))
 print(p_nc, vp = grid::viewport(layout.pos.row = 1, layout.pos.col = 2))
 ```
 
-</details>
 
+
+</details>
+<div class="figure">
 <img src="man/figures/README-smc-preview-1.png" alt="Posterior Town A reproduction number and right-truncated nowcast at day 40." width="100%" />
+<p class="caption">plot of chunk smc-preview</p>
+</div>
 
 ## Online updating in real time
 
 `cr_smc2()` learns static hyperparameters and initialises the particle ensemble, and `cr_update()` advances it step by step as new batches of case reports arrive without refitting historical days:
 
-<figure>
-<img src="man/figures/realtime-smc2.gif" alt="Online SMC2 updating across arriving case batches" />
-<figcaption aria-hidden="true">Online SMC2 updating across arriving case batches</figcaption>
-</figure>
+![Online SMC2 updating across arriving case batches](man/figures/realtime-smc2.gif)
 
 ## Where to learn more
 
-- `vignette("composablerecurrences")` builds the three-town model step by step from a single renewal series to spatial coupling, depletion, and state resumption.
+- `vignette("composablerecurrences")` compares naive partial-case filtering against right-truncated `cr_smc2()` nowcasting and `cr_update()`.
 - `vignette("modifiers-and-pipelines")` adds multi-pool vaccination, waning immunity, behavioural feedback, and post-draw movement modifiers.
 - `vignette("reporting-triangles")` covers onset-by-delay reporting triangles, right truncation, cohort-varying delays, and transposed convolutions.
 - `vignette("realtime-smc")` demonstrates multi-location $R_t$ filtering, right-truncated reporting-triangle nowcasting, online updates with `cr_update()`, and hyperparameter estimation with `cr_smc2()`.

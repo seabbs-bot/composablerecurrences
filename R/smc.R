@@ -250,7 +250,8 @@ cr_smc <- function(
 #'
 #' @return An S3 object of class `c("cr_smc2_fit", "cr_smc_fit")` containing
 #'   `theta_draws` (`4 x M` matrix with rownames), `log_evidence`,
-#'   `outer_ess`, `accept_rate`, and smoothed latent state and nowcast draws.
+#'   `outer_ess`, `accept_rate`, `initial_n_particles`, `n_expansions`, the
+#'   expanded final `n_particles`, and smoothed latent state and nowcast draws.
 #' @family smc
 #' @export
 #' @examplesIf cr_has_lib()
@@ -900,7 +901,10 @@ print.cr_smc_fit <- function(x, ...) {
   if (inherits(x, "cr_smc2_fit")) {
     cat(
       sprintf(
-        "  Outer: %d (ESS %.1f, accept %.1f%%, log-evidence %.2f, expansions %d)\n",
+        paste0(
+          "  Outer: %d (ESS %.1f, accept %.1f%%, ",
+          "log-evidence %.2f, expansions %d)\n"
+        ),
         x$n_param_particles,
         x$outer_ess,
         100 * x$accept_rate,

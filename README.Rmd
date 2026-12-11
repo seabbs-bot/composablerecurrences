@@ -274,7 +274,7 @@ print(p_nc, vp = grid::viewport(layout.pos.row = 1, layout.pos.col = 2))
 
 ## Where to learn more
 
-- `vignette("composablerecurrences")` builds the three-town model step by step from a single renewal series to spatial coupling, depletion, and state resumption.
+- `vignette("composablerecurrences")` compares naive partial-case filtering against right-truncated `cr_smc2()` nowcasting and `cr_update()`.
 - `vignette("modifiers-and-pipelines")` adds multi-pool vaccination, waning immunity, behavioural feedback, and post-draw movement modifiers.
 - `vignette("reporting-triangles")` covers onset-by-delay reporting triangles, right truncation, cohort-varying delays, and transposed convolutions.
 - `vignette("realtime-smc")` demonstrates multi-location $R_t$ filtering, right-truncated reporting-triangle nowcasting, online updates with `cr_update()`, and hyperparameter estimation with `cr_smc2()`.

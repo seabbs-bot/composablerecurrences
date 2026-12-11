@@ -179,7 +179,7 @@ test_that("cr_smc2 infers hyperparameter posterior and S3 summaries work", {
   expect_output(print(fit2), "cr_smc2_fit")
 })
 
-test_that("cr_smc2 expands inner particles when acceptance drops below min_accept_rate", {
+test_that("cr_smc2 expands inner particles on low acceptance", {
   skip_if_no_cr_lib()
   set.seed(404)
 
