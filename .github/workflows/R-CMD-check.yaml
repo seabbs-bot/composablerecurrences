@@ -1,0 +1,69 @@
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+name: R-CMD-check
+
+permissions:
+  contents: read
+
+jobs:
+  R-CMD-check:
+    runs-on: ${{ matrix.config.os }}
+    name: ${{ matrix.config.os }} (${{ matrix.config.r }})
+    timeout-minutes: 30
+
+    strategy:
+      fail-fast: false
+      matrix:
+        config:
+          - {os: macos-latest, r: 'release', offline: false}
+          - {os: windows-latest, r: 'release', offline: false}
+          - {os: ubuntu-latest, r: 'release', offline: false}
+          - {os: ubuntu-latest, r: 'oldrel-1', offline: true}
+
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      R_KEEP_PKG_SOURCE: yes
+      NOT_CRAN: "true"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure offline CRAN check mode
+        if: matrix.config.offline
+        shell: bash
+        run: echo "COMPOSABLERECURRENCES_OFFLINE=true" >> "$GITHUB_ENV"
+
+      - uses: r-lib/actions/setup-pandoc@v2
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: ${{ matrix.config.r }}
+          extra-repositories: "https://epinowcast.r-universe.dev"
+          use-public-rspm: true
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          extra-packages: any::rcmdcheck, any::testthat
+          needs: check
+
+      - name: Verify bundled runtime loads with no Julia installed
+        if: ${{ !matrix.config.offline }}
+        shell: Rscript {0}
+        run: |
+          pkg_lib <- tempfile("cr_check_lib_")
+          dir.create(pkg_lib)
+          on.exit(unlink(pkg_lib, recursive = TRUE), add = TRUE)
+          utils::install.packages(".", lib = pkg_lib, repos = NULL, type = "source")
+          .libPaths(c(pkg_lib, .libPaths()))
+          stopifnot(composablerecurrences::cr_has_lib())
+          stopifnot(identical(composablerecurrences::cr_abi_version(), 1L))
+
+      - uses: r-lib/actions/check-r-package@v2
+        with:
+          args: 'c("--no-manual", "--as-cran")'
+          upload-snapshots: true

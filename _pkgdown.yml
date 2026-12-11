@@ -1,0 +1,47 @@
+url: https://seabbs-bot.github.io/composablerecurrences/
+template:
+  package: enwtheme
+  bootstrap: 5
+  math-rendering: mathjax
+
+development:
+  mode: auto
+
+navbar:
+  structure:
+    left: [intro, reference, articles, news]
+    right: [search, github, lightswitch]
+
+articles:
+  - title: Getting started
+    navbar: ~
+    contents:
+      - composablerecurrences
+  - title: Vignettes
+    navbar: Vignettes
+    contents:
+      - modifiers-and-pipelines
+      - reporting-triangles
+      - realtime-smc
+
+reference:
+  - title: Recurrences and modifiers
+    desc: Discrete-time renewal equations, couplings, and step modifiers.
+    contents:
+      - has_concept("recurrence")
+  - title: Convolutions and reporting triangles
+    desc: Discrete delay convolutions, lag contributions, and right truncation.
+    contents:
+      - has_concept("convolution")
+  - title: Growth and window aggregation
+    desc: Initial Euler-Lotka growth rates, profiles, and window sums.
+    contents:
+      - has_concept("utilities")
+  - title: Sequential Monte Carlo and real-time nowcasting
+    desc: Batched particle stepping, online SMC, and SMC2 parameter estimation.
+    contents:
+      - has_concept("smc")
+  - title: Library diagnostics
+    desc: Shared library status and ABI inspection.
+    contents:
+      - has_concept("library")

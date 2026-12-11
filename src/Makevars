@@ -1,0 +1,5 @@
+PKG_CPPFLAGS = -I.
+PKG_LIBS = -ldl
+
+all: $(SHLIB)
+	"$(R_HOME)/bin/Rscript" --vanilla ../tools/configure.R ..

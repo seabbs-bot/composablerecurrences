@@ -1,0 +1,130 @@
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/build-clib-release.yaml'
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to upload prebuilt C libraries to (e.g. clib-v0.1.0)"
+        required: false
+        default: "clib-v0.1.0"
+
+name: build-clib-release
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build C runtime (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-x86_64
+            runner: ubuntu-latest
+            archive_ext: tar.gz
+            cpu_target: "generic;sandybridge,-xsaveopt,clone_all;haswell,-rdrnd,base(1)"
+          - target: linux-aarch64
+            runner: ubuntu-24.04-arm
+            archive_ext: tar.gz
+            cpu_target: "generic;cortex-a57,clone_all;neoverse-n1,base(1)"
+          - target: macos-aarch64
+            runner: macos-latest
+            archive_ext: tar.gz
+            cpu_target: "generic;apple-m1,clone_all"
+          - target: windows-x86_64
+            runner: windows-latest
+            archive_ext: zip
+            cpu_target: "generic;sandybridge,-xsaveopt,clone_all;haswell,-rdrnd,base(1)"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: EpiAware/ComposableRecurrences.jl
+          ref: 99f069670966147db0111f89c710015669c2691a
+          path: _cr_jl
+
+      - uses: julia-actions/setup-julia@v2
+        with:
+          version: '1.12'
+
+      - uses: julia-actions/cache@v2
+
+      - name: Compile and package libcomposablerecurrences
+        shell: bash
+        run: |
+          julia --project="$RUNNER_TEMP/juliac" -e 'using Pkg; Pkg.add(name = "JuliaC", version = "0.3")'
+          julia --project=_cr_jl/clib -e 'using Pkg; Pkg.instantiate()'
+          STAGE_DIR="$RUNNER_TEMP/crlib-stage"
+          BUNDLE_DIR="$RUNNER_TEMP/libcomposablerecurrences-${{ matrix.target }}"
+          mkdir -p "$STAGE_DIR" "$BUNDLE_DIR/include"
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            STAGE="$(cygpath -m "$STAGE_DIR")"
+            BUNDLE="$(cygpath -m "$BUNDLE_DIR")"
+          else
+            STAGE="$STAGE_DIR"
+            BUNDLE="$BUNDLE_DIR"
+          fi
+          julia --project="$RUNNER_TEMP/juliac" \
+            -e '
+              using JuliaC
+              stage, bundle, target = ARGS[1], ARGS[2], ARGS[3]
+              img = ImageRecipe(
+                  file = "_cr_jl/clib",
+                  cpu_target = target,
+                  output_type = "--output-lib",
+                  trim_mode = "safe",
+                  add_ccallables = true,
+                  jl_options = Dict("handle-signals" => "no"),
+                  verbose = false,
+              )
+              compile_products(img)
+              link = LinkRecipe(
+                  image_recipe = img,
+                  outname = joinpath(stage, "libcomposablerecurrences"),
+                  rpath = JuliaC.RPATH_BUNDLE,
+              )
+              link_products(link)
+              bundle_products(BundleRecipe(link_recipe = link, output_dir = bundle))
+            ' "$STAGE" "$BUNDLE" "${{ matrix.cpu_target }}"
+          rm -rf "$STAGE_DIR"
+          cp _cr_jl/clib/include/composablerecurrences.h "$BUNDLE_DIR/include/"
+          ARCHIVE="libcomposablerecurrences-${{ matrix.target }}.${{ matrix.archive_ext }}"
+          if [ "${{ matrix.archive_ext }}" = "zip" ]; then
+            powershell -NoProfile -Command "Compress-Archive -Path '$BUNDLE_DIR' -DestinationPath '$RUNNER_TEMP/$ARCHIVE' -Force"
+          else
+            tar -C "$RUNNER_TEMP" -czf "$RUNNER_TEMP/$ARCHIVE" "libcomposablerecurrences-${{ matrix.target }}"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libcomposablerecurrences-${{ matrix.target }}
+          path: ${{ runner.temp }}/libcomposablerecurrences-${{ matrix.target }}.${{ matrix.archive_ext }}
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Create or update release with prebuilt C libraries
+        shell: bash
+        run: |
+          TAG="${{ github.event.release.tag_name || inputs.tag || 'clib-v0.1.0' }}"
+          if ! gh release view "$TAG" -R "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release create "$TAG" dist/* \
+              -R "${{ github.repository }}" \
+              --title "Prebuilt libcomposablerecurrences ($TAG)" \
+              --notes "Prebuilt cross-platform libcomposablerecurrences bundles automatically staged during R package installation."
+          else
+            gh release upload "$TAG" dist/* --clobber -R "${{ github.repository }}"
+          fi
