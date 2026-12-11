@@ -40,6 +40,9 @@ knitr::knit_hooks$set(source = function(x, options) {
 
 `composablerecurrences` provides fast discrete-time epidemiological recurrences, delay convolutions, reporting-triangle nowcasting, and sequential Monte Carlo (`SMC` and `SMC2`) backed by compiled C and trimmed Julia via [`ComposableRecurrences.jl`](https://composablerecurrences.epiaware.org).
 Because `libcomposablerecurrences` is staged during package installation, `library(composablerecurrences)` works immediately without a separate Julia installation.
+This R package exposes the core C ABI operators and a lightweight C `SMC` and `SMC2` taster.
+For custom Julia modifiers and couplings, automatic differentiation, GPU or Reactant execution, and `Turing.jl` or [`EpiAware`](https://epiaware.org) integration, use [`ComposableRecurrences.jl`](https://composablerecurrences.epiaware.org) directly.
+A companion Python package is available at [`composablerecurrences-py`](https://seabbs-bot.github.io/composablerecurrences-py/).
 
 In this quick-start guide, we introduce the core ideas behind renewal and reporting-delay models.
 We simulate a right-truncated two-stratum outbreak and fit both a naive partial-count filter and a triangle-aware `cr_smc2()` model.
@@ -288,3 +291,5 @@ fit_day30$n_times
 - Work directly with delay matrices, adjoints, and right-truncated triangles in `vignette("reporting-triangles")`.
 - Run adaptive online updating and inspect animated `cr_smc2()` nowcasts in `vignette("realtime-smc")`.
 - Compare compiled speed against pure-R loops in `vignette("benchmarks")` and against Stan/EpiNow2 workflows in `vignette("comparing-with-epinow2")`.
+- Use [`ComposableRecurrences.jl`](https://composablerecurrences.epiaware.org) in Julia for full flexibility across custom modifiers, couplings, automatic differentiation, GPU or Reactant execution, and `Turing.jl` or [`EpiAware`](https://epiaware.org) models.
+- Use [`composablerecurrences-py`](https://seabbs-bot.github.io/composablerecurrences-py/) for the companion Python package.

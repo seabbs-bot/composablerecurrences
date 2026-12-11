@@ -7,6 +7,10 @@ template:
 development:
   mode: auto
 
+authors:
+  Sam Abbott:
+    href: "https://www.samabbott.co.uk/"
+
 navbar:
   structure:
     left: [intro, reference, articles, news]

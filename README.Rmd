@@ -58,6 +58,8 @@ Composable recurrences, reporting triangles, and real-time sequential Monte Carl
 - It computes right-truncated reporting triangles and runs C-level sequential Monte Carlo (`cr_smc()` and `cr_smc2()`) for joint multi-location $R_t$ estimation, online updating, and real-time nowcasting.
 - All operators call the prebuilt `libcomposablerecurrences` shared library compiled from [`ComposableRecurrences.jl`](https://composablerecurrences.epiaware.org).
 - The shared library is staged automatically during `R CMD INSTALL`, so no Julia installation or post-install step is needed.
+- Use [`ComposableRecurrences.jl`](https://composablerecurrences.epiaware.org) directly in Julia for full flexibility, including custom modifiers and couplings, automatic differentiation, GPU and Reactant execution, and `Turing.jl` or [`EpiAware`](https://epiaware.org) integration.
+- A companion Python package is available at [`composablerecurrences-py`](https://seabbs-bot.github.io/composablerecurrences-py/).
 
 ## Installation
 
@@ -282,6 +284,8 @@ It uses Negative Binomial observations by default (`dispersion = 0` selects Pois
 - `vignette("realtime-smc")` demonstrates multi-location $R_t$ filtering, right-truncated reporting-triangle nowcasting, online updates with `cr_update()`, and hyperparameter estimation with `cr_smc2()`.
 - `vignette("benchmarks")` benchmarks `composablerecurrences` operators against pure R and `stats::convolve()`.
 - `vignette("comparing-with-epinow2")` compares `composablerecurrences` with `EpiNow2`.
+- See [`ComposableRecurrences.jl`](https://composablerecurrences.epiaware.org) for custom Julia modifiers and couplings, automatic differentiation, GPU and Reactant backends, and `Turing.jl` or [`EpiAware`](https://epiaware.org) integration.
+- See [`composablerecurrences-py`](https://seabbs-bot.github.io/composablerecurrences-py/) for the companion Python interface.
 
 ## Contributing
 
