@@ -47,14 +47,39 @@ SEXP c_cr_load_lib(SEXP s_path) {
   }
   wchar_t *wpath = (wchar_t *)R_alloc((size_t)wlen, sizeof(wchar_t));
   MultiByteToWideChar(CP_UTF8, 0, path, -1, wpath, wlen);
+  int last_sep = -1;
   for (int i = 0; i < wlen; ++i) {
     if (wpath[i] == L'/') {
       wpath[i] = L'\\';
     }
+    if (wpath[i] == L'\\') {
+      last_sep = i;
+    }
+  }
+  if (last_sep > 0) {
+    wchar_t *wdir = (wchar_t *)R_alloc((size_t)(last_sep + 1), sizeof(wchar_t));
+    memcpy(wdir, wpath, (size_t)last_sep * sizeof(wchar_t));
+    wdir[last_sep] = L'\0';
+    AddDllDirectory(wdir);
+    DWORD plen = GetEnvironmentVariableW(L"PATH", NULL, 0);
+    size_t add_len = (size_t)last_sep;
+    size_t total = (size_t)plen + add_len + 2;
+    wchar_t *new_path = (wchar_t *)R_alloc(total, sizeof(wchar_t));
+    if (plen > 0) {
+      DWORD got = GetEnvironmentVariableW(L"PATH", new_path, plen);
+      if (got > 0 && wcsstr(new_path, wdir) == NULL) {
+        new_path[got] = L';';
+        memcpy(new_path + got + 1, wdir, (add_len + 1) * sizeof(wchar_t));
+        SetEnvironmentVariableW(L"PATH", new_path);
+      }
+    } else {
+      SetEnvironmentVariableW(L"PATH", wdir);
+    }
   }
   cr_dl_t h = LoadLibraryExW(
       wpath, NULL,
-      LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS
+      LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS |
+          LOAD_LIBRARY_SEARCH_USER_DIRS
   );
   if (h == NULL) {
     DWORD code = GetLastError();

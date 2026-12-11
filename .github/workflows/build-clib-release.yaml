@@ -1,4 +1,7 @@
 on:
+  pull_request:
+    paths:
+      - '.github/workflows/build-clib-release.yaml'
   release:
     types: [published]
   workflow_dispatch:
@@ -25,15 +28,19 @@ jobs:
           - target: linux-x86_64
             runner: ubuntu-latest
             archive_ext: tar.gz
+            cpu_target: "generic;sandybridge,-xsaveopt,clone_all;haswell,-rdrnd,base(1)"
           - target: linux-aarch64
             runner: ubuntu-24.04-arm
             archive_ext: tar.gz
+            cpu_target: "generic;cortex-a57;neoverse-n1,base(1)"
           - target: macos-aarch64
             runner: macos-latest
             archive_ext: tar.gz
+            cpu_target: "generic;apple-m1,clone_all"
           - target: windows-x86_64
             runner: windows-latest
             archive_ext: zip
+            cpu_target: "generic;sandybridge,-xsaveopt,clone_all;haswell,-rdrnd,base(1)"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -49,6 +56,8 @@ jobs:
 
       - name: Compile and package libcomposablerecurrences
         shell: bash
+        env:
+          JULIA_CPU_TARGET: ${{ matrix.cpu_target }}
         run: |
           julia --project="$RUNNER_TEMP/juliac" -e 'using Pkg; Pkg.add(name = "JuliaC", version = "0.3")'
           julia --project=_cr_jl/clib -e 'using Pkg; Pkg.instantiate()'
