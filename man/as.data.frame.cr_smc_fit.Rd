@@ -36,6 +36,7 @@ Extract tidy posterior quantile trajectories from an SMC or SMC2 fit
 }
 \seealso{
 Other smc:
+\code{\link[=cr_compose_delays]{cr_compose_delays()}},
 \code{\link[=cr_mixing_matrix]{cr_mixing_matrix()}},
 \code{\link[=cr_smc]{cr_smc()}},
 \code{\link[=cr_smc2]{cr_smc2()}},

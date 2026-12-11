@@ -49,6 +49,7 @@ Other recurrence:
 \code{\link[=cr_step_particles]{cr_step_particles()}}
 
 Other convolution:
+\code{\link[=cr_compose_delays]{cr_compose_delays()}},
 \code{\link[=cr_contributions]{cr_contributions()}},
 \code{\link[=cr_convolve]{cr_convolve()}},
 \code{\link[=cr_table_contributions]{cr_table_contributions()}}

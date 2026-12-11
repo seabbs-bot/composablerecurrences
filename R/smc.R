@@ -67,12 +67,75 @@ cr_mixing_matrix <- function(
   return(mat)
 }
 
+#' Compose a chain of discrete delay PMFs
+#'
+#' Convolves two or more discrete delay probability mass functions per stratum
+#' into a single normalised delay distribution via `cr_compose_delays`.
+#'
+#' @param delays List of numeric vectors (length `L_k`) or `S x L_k` matrices
+#'   representing consecutive delay stages.
+#' @param n_strata Optional integer number of strata `S` (inferred from matrix
+#'   rows or defaults to `1L`).
+#'
+#' @return Normalised numeric vector (when `n_strata == 1L` and all inputs are
+#'   vectors) or `S x L_out` matrix.
+#' @family convolution
+#' @family smc
+#' @export
+#' @examplesIf cr_has_lib()
+#' cr_compose_delays(list(c(0.4, 0.6), c(0.3, 0.5, 0.2)))
+cr_compose_delays <- function(delays, n_strata = NULL) {
+  .ensure_cr_lib()
+  checkmate::assert_list(delays, min.len = 1L)
+  any_mat <- any(vapply(delays, is.matrix, logical(1L)))
+  if (is.null(n_strata)) {
+    mat_idx <- which(vapply(delays, is.matrix, logical(1L)))
+    S <- if (length(mat_idx) > 0L) nrow(delays[[mat_idx[[1L]]]]) else 1L
+  } else {
+    checkmate::assert_int(n_strata, lower = 1L)
+    S <- as.integer(n_strata)
+  }
+  mats <- lapply(seq_along(delays), function(i) {
+    d_i <- delays[[i]]
+    if (is.matrix(d_i)) {
+      checkmate::assert_matrix(
+        d_i,
+        mode = "numeric",
+        nrows = S,
+        min.cols = 1L,
+        any.missing = FALSE
+      )
+      checkmate::assert_numeric(
+        d_i,
+        lower = 0.0,
+        any.missing = FALSE,
+        finite = TRUE
+      )
+      m <- matrix(as.double(d_i), nrow = S, ncol = ncol(d_i))
+    } else {
+      checkmate::assert_numeric(
+        d_i,
+        min.len = 1L,
+        lower = 0.0,
+        any.missing = FALSE,
+        finite = TRUE
+      )
+      m <- matrix(rep(as.double(d_i), each = S), nrow = S, ncol = length(d_i))
+    }
+    return(m)
+  })
+  out <- .Call(c_cr_compose_delays, mats, as.integer(S))
+  if (S == 1L && !any_mat && is.null(n_strata)) {
+    return(as.double(out[1L, ]))
+  }
+  return(out)
+}
+
 #' Fit a real-time multi-strata renewal and reporting-triangle model via SMC
 #'
 #' Estimates latent time-varying reproduction numbers `R_{k,t}`, infections,
-#' expected reports, and optional right-truncated reporting-triangle nowcasts
-#' across `S` coupled strata using a C-level bootstrap particle filter backed
-#' by `cr_recurrence_step_particles` and `cr_contributions`.
+#' expected reports, and optional right-truncated nowcasts across `S` coupled
+#' strata using a trimmed-Julia Negative Binomial bootstrap particle filter.
 #'
 #' @param observations Observed data:
 #'   - Aggregated counts (`obs_type = "cases"`): numeric vector (`T`) for one
@@ -82,8 +145,10 @@ cr_mixing_matrix <- function(
 #'     time, with lag 0 in row 1 (`s + l > T` unreported cells may be `0` or
 #'     `NA`).
 #' @param gi Numeric generation-interval PMF (lag 1 first).
-#' @param delay Numeric reporting-delay PMF (lag 0 first): vector of length
-#'   `L_d` or `S x L_d` matrix.
+#' @param delay Numeric reporting-delay PMF (lag 0 first: vector `L_d` or
+#'   `S x L_d` matrix), or a list of delay PMFs chaining multiple
+#'   `EpiNow2`-style delay stages (`pre_delay` + reporting `delay` for reporting
+#'   triangles, or composed into a single PMF for daily cases).
 #' @param obs_type Character; `"auto"` (detects 3D or `triangle` vs aggregated
 #'   cases), `"cases"`, or `"triangle"`.
 #' @param n_particles Integer number of particles `P >= 10L`.
@@ -97,14 +162,21 @@ cr_mixing_matrix <- function(
 #'   all strata.
 #' @param sigma_local Non-negative SD of stratum-specific daily `log R_{k,t}`
 #'   innovations.
-#' @param phi Autoregressive persistence in `(0, 1]` on `log R_{k,t}` (`1.0`
-#'   gives a random walk; `< 1` reverts towards `log(r0)`).
+#' @param phi Numeric scalar or length-`p` AR(`p`) persistence coefficients on
+#'   `log R_{k,t}` (`1.0` gives an AR(1) random walk; must satisfy Schur-Cohn
+#'   stability).
 #' @param r0 Initial reproduction number (scalar or length-`S` vector).
 #' @param init_sd Initial `log R_{k,0}` prior SD (`0.25` by default).
-#' @param dispersion Observation overdispersion (`0` for Poisson, `> 0` for
-#'   Negative Binomial size parameter `phi`; `10.0` Negative Binomial by
-#'   default).
+#' @param dispersion Strictly positive Negative Binomial size parameter
+#'   (`> 0`; `10.0` by default).
 #' @param ascertainment Scalar or length-`S` reporting probability in `(0, 1]`.
+#' @param truncation Optional numeric right-truncation delay PMF (lag 0 first)
+#'   used for right-truncated nowcasting when `obs_type = "cases"`. Disallowed
+#'   when `obs_type = "triangle"`.
+#' @param dow_effect Optional positive day-of-week multiplier vector of length
+#'   `W >= 2L` (normalised internally to mean `1.0`).
+#' @param start_dow Integer 1-based day index in `1..W` for the first report
+#'   step (`1L` by default).
 #' @param history Optional pre-start infection seed (`S x H` matrix or vector).
 #'   When `NULL`, an exponential seed is computed via [cr_growth()] from initial
 #'   observations and `r0`.
@@ -117,7 +189,8 @@ cr_mixing_matrix <- function(
 #' @return An S3 object of class `"cr_smc_fit"` containing marginal
 #'   `log_lik`, `ess`, posterior draws (`rt_draws`, `infections_draws`,
 #'   `expected_reports_draws`, `nowcast_draws`), and terminal particle state
-#'   for online updating via [cr_update()].
+#'   (`final_state`, `S x ar_order x P` `final_log_rt`, `final_delay_tail`) for
+#'   online updating via [cr_update()].
 #' @family smc
 #' @export
 #' @examplesIf cr_has_lib()
@@ -125,7 +198,7 @@ cr_mixing_matrix <- function(
 #' gi <- c(0.2, 0.5, 0.3)
 #' delay <- c(0.3, 0.5, 0.2)
 #' inf <- cr_recurrence_simple(gi, rt = rep(1.25, 25), history = c(8, 9, 10))
-#' obs <- rpois(25, cr_convolve(inf, delay))
+#' obs <- stats::rnbinom(25, mu = cr_convolve(inf, delay), size = 12)
 #' fit <- cr_smc(obs, gi = gi, delay = delay, n_particles = 200L)
 #' fit
 cr_smc <- function(
@@ -144,12 +217,36 @@ cr_smc <- function(
   init_sd = 0.25,
   dispersion = 10.0,
   ascertainment = 1.0,
+  truncation = NULL,
+  dow_effect = NULL,
+  start_dow = 1L,
   history = NULL,
   imports = NULL,
   ess_threshold = 0.5,
   nowcast_draws = 100L
 ) {
   .ensure_cr_lib()
+  checkmate::assert_number(sigma_global, lower = 0.0, finite = TRUE)
+  checkmate::assert_number(sigma_local, lower = 0.0, finite = TRUE)
+  checkmate::assert_numeric(
+    phi,
+    min.len = 1L,
+    any.missing = FALSE,
+    finite = TRUE
+  )
+  if (!.ar_is_stable(phi)) {
+    cli::cli_abort("{.arg phi} violates AR(p) Schur-Cohn stationarity bounds.")
+  }
+  checkmate::assert_number(init_sd, lower = 0.0, finite = TRUE)
+  checkmate::assert_number(dispersion, lower = 0.0, finite = TRUE)
+  if (dispersion <= 0.0) {
+    cli::cli_abort(
+      "{.arg dispersion} must be strictly positive (Negative Binomial only)."
+    )
+  }
+  checkmate::assert_int(nowcast_draws, lower = 0L)
+
+  ar_order <- as.integer(length(phi))
   prep <- .prepare_smc_inputs(
     observations = observations,
     gi = gi,
@@ -161,6 +258,12 @@ cr_smc <- function(
     population = population,
     r0 = r0,
     ascertainment = ascertainment,
+    truncation = truncation,
+    dow_effect = dow_effect,
+    dow_len = if (is.null(dow_effect)) 0L else length(dow_effect),
+    start_dow = start_dow,
+    ar_order = ar_order,
+    nowcast_draws = nowcast_draws,
     history = history,
     imports = imports,
     ess_threshold = ess_threshold,
@@ -169,12 +272,6 @@ cr_smc <- function(
     init_lrt = NULL,
     init_dtail = NULL
   )
-  checkmate::assert_number(sigma_global, lower = 0.0, finite = TRUE)
-  checkmate::assert_number(sigma_local, lower = 0.0, finite = TRUE)
-  checkmate::assert_number(phi, lower = 0.0, upper = 1.0, finite = TRUE)
-  checkmate::assert_number(init_sd, lower = 0.0, finite = TRUE)
-  checkmate::assert_number(dispersion, lower = 0.0, finite = TRUE)
-  checkmate::assert_int(nowcast_draws, lower = 0L)
 
   cfg <- c(
     prep$base_cfg,
@@ -183,11 +280,15 @@ cr_smc <- function(
       as.double(sigma_local),
       as.double(phi),
       as.double(dispersion),
-      as.double(init_sd),
-      as.integer(nowcast_draws)
+      as.double(init_sd)
     )
   )
   raw <- .Call(c_cr_smc_run, cfg)
+  next_dow <- if (prep$dow_len >= 2L) {
+    ((prep$start_dow - 1L + prep$T) %% prep$dow_len) + 1L
+  } else {
+    1L
+  }
   return(structure(
     c(
       raw,
@@ -195,17 +296,30 @@ cr_smc <- function(
         n_strata = prep$S,
         n_times = prep$T,
         n_particles = prep$P,
+        ar_order = ar_order,
         obs_mode = prep$obs_mode,
         obs_cases = prep$obs_cases,
         obs_tri = prep$obs_tri,
         model_spec = list(
           gi = as.double(gi),
+          pre_delay_w = prep$pre_delay_w,
           delay_w = prep$delay_w,
+          delay_arg = if (is.null(prep$pre_delay_w)) {
+            prep$delay_w
+          } else {
+            list(prep$pre_delay_w, prep$delay_w)
+          },
+          truncation = prep$trunc_w,
+          dow_w = prep$dow_w,
+          dow_len = prep$dow_len,
+          start_dow = prep$start_dow,
+          next_start_dow = next_dow,
           coupling = prep$coup_mat,
           population = population,
           sigma_global = as.double(sigma_global),
           sigma_local = as.double(sigma_local),
           phi = as.double(phi),
+          ar_order = ar_order,
           r0 = prep$r0_vec,
           init_sd = as.double(init_sd),
           dispersion = as.double(dispersion),
@@ -221,13 +335,14 @@ cr_smc <- function(
 
 #' Fit static hyperparameters and latent trajectories via SMC2
 #'
-#' Runs sequential Monte Carlo squared (SMC2) in C over outer hyperparameter
-#' particles `theta = (sigma_global, sigma_local, phi, dispersion)` with inner
-#' particle-filter marginal likelihoods and particle marginal
-#' Metropolis-Hastings rejuvenation moves.
-#' Jointly infers global and local stratum `R_t` innovation SDs, persistence,
-#' observation dispersion, latent `R_{k,t}`, and right-truncated
-#' reporting-triangle nowcasts.
+#' Runs sequential Monte Carlo squared (SMC2) in trimmed Julia over outer
+#' hyperparameter particles `theta = (sigma_global, sigma_local, phi1..phip,
+#' dispersion)` with inner particle-filter marginal likelihoods and particle
+#' marginal Metropolis-Hastings rejuvenation moves.
+#' Supports empirical weighted-covariance random-walk, Chopin independent
+#' Gaussian, or diagonal random-walk MH proposals, blocked day-of-week effect
+#' estimation, delay chains, AR(`p`) dynamics, and adaptive inner-particle
+#' expansion.
 #'
 #' @inheritParams cr_smc
 #' @param n_particles Integer initial number of inner state particles `P` per
@@ -242,20 +357,35 @@ cr_smc <- function(
 #'   `M >= 4L` (`48L` by default).
 #' @param n_rejuvenate Integer number of PMMH rejuvenation sweeps after outer
 #'   resampling (`2L` by default).
-#' @param prior_lower Named or length-4 numeric vector giving uniform prior
-#'   lower bounds for `(sigma_global, sigma_local, phi, dispersion)`.
-#'   Defaults to `c(0.0, 0.01, 0.85, 2.0)` for Negative Binomial counts; set
-#'   the fourth entry of both bounds to `0.0` for Poisson.
-#' @param prior_upper Named or length-4 numeric vector giving uniform prior
-#'   upper bounds for `(sigma_global, sigma_local, phi, dispersion)`.
-#'   Defaults to `c(0.15, 0.25, 1.0, 50.0)`.
-#' @param proposal_sd Optional length-4 numeric vector of random-walk MH
-#'   proposal SDs (defaults to `0.18 * (prior_upper - prior_lower)`).
+#' @param ar_order Integer autoregressive order `p >= 1L` for `log R_{k,t}`
+#'   (`1L` by default).
+#' @param prior_lower Named or length-`3 + ar_order` numeric vector giving
+#'   uniform prior lower bounds for `(sigma_global, sigma_local, phi1..phip,
+#'   dispersion)`. Defaults to `c(0.0, 0.01, 0.85, 2.0)` when `ar_order == 1L`.
+#'   The final entry (`dispersion`) must be strictly positive (`> 0`).
+#' @param prior_upper Named or length-`3 + ar_order` numeric vector giving
+#'   uniform prior upper bounds (`c(0.15, 0.25, 1.0, 50.0)` when
+#'   `ar_order == 1L`).
+#' @param proposal Character MH proposal kernel for core parameters: `"rw_cov"`
+#'   (empirical weighted-covariance random walk, default), `"independent"`
+#'   (Chopin independent Gaussian fit), or `"rw_diag"` (diagonal random walk).
+#' @param proposal_scale Optional positive multiplier for the MH proposal
+#'   scale (`NULL` uses theoretical defaults `2.38 / sqrt(d_free)` for
+#'   `"rw_cov"` and `1.0` otherwise).
+#' @param proposal_sd Optional length-`3 + ar_order` numeric vector of positive
+#'   random-walk MH proposal SDs used by `"rw_diag"`.
+#' @param week_effect Logical; estimate a zero-sum softmax day-of-week cycle of
+#'   length `week_length` alongside `theta` (`FALSE` by default).
+#' @param week_length Integer cycle length `W >= 2L` when `week_effect = TRUE`
+#'   (`7L` by default).
+#' @param dow_prior_sd Positive Normal prior SD on zero-sum day-of-week log
+#'   effects when `week_effect = TRUE` (`0.35` by default).
 #'
 #' @return An S3 object of class `c("cr_smc2_fit", "cr_smc_fit")` containing
-#'   `theta_draws` (`4 x M` matrix with rownames), `log_evidence`,
-#'   `outer_ess`, `accept_rate`, `initial_n_particles`, `n_expansions`, the
-#'   expanded final `n_particles`, and smoothed latent state and nowcast draws.
+#'   `theta_draws` (`(3 + ar_order) x M`), optional `dow_draws` (`W x M`),
+#'   `log_evidence`, `outer_ess`, `accept_rate`, `initial_n_particles`,
+#'   `n_expansions`, the expanded final `n_particles`, and smoothed latent state
+#'   and nowcast draws.
 #' @family smc
 #' @export
 #' @examplesIf cr_has_lib()
@@ -263,16 +393,14 @@ cr_smc <- function(
 #' gi <- c(0.25, 0.5, 0.25)
 #' delay <- c(0.4, 0.4, 0.2)
 #' inf <- cr_recurrence_simple(gi, rt = rep(1.2, 20), history = c(10, 11, 12))
-#' obs <- rpois(20, cr_convolve(inf, delay))
+#' obs <- stats::rnbinom(20, mu = cr_convolve(inf, delay), size = 12)
 #' fit2 <- cr_smc2(
 #'   obs,
 #'   gi = gi,
 #'   delay = delay,
-#'   n_particles = 80L,
-#'   n_param_particles = 20L,
-#'   n_rejuvenate = 1L,
-#'   prior_lower = c(0, 0.01, 0.99, 0),
-#'   prior_upper = c(0, 0.25, 1.0, 0)
+#'   n_particles = 64L,
+#'   n_param_particles = 16L,
+#'   n_rejuvenate = 1L
 #' )
 #' summary(fit2)
 cr_smc2 <- function(
@@ -285,8 +413,11 @@ cr_smc2 <- function(
   min_accept_rate = 0.2,
   n_param_particles = 48L,
   n_rejuvenate = 2L,
-  prior_lower = c(0.0, 0.01, 0.85, 2.0),
-  prior_upper = c(0.15, 0.25, 1.0, 50.0),
+  ar_order = 1L,
+  prior_lower = NULL,
+  prior_upper = NULL,
+  proposal = c("rw_cov", "independent", "rw_diag"),
+  proposal_scale = NULL,
   proposal_sd = NULL,
   mixing = "independent",
   epsilon = 0.1,
@@ -294,12 +425,19 @@ cr_smc2 <- function(
   r0 = 1.0,
   init_sd = 0.25,
   ascertainment = 1.0,
+  truncation = NULL,
+  dow_effect = NULL,
+  week_effect = FALSE,
+  week_length = 7L,
+  start_dow = 1L,
+  dow_prior_sd = 0.35,
   history = NULL,
   imports = NULL,
   ess_threshold = 0.5,
   nowcast_draws = 100L
 ) {
   .ensure_cr_lib()
+  proposal <- rlang::arg_match(proposal)
   checkmate::assert_int(n_particles, lower = 10L)
   checkmate::assert_int(max_particles, lower = as.integer(n_particles))
   checkmate::assert_number(
@@ -310,49 +448,48 @@ cr_smc2 <- function(
   )
   checkmate::assert_int(n_param_particles, lower = 4L)
   checkmate::assert_int(n_rejuvenate, lower = 0L)
-  checkmate::assert_numeric(
-    prior_lower,
-    len = 4L,
-    lower = 0.0,
-    any.missing = FALSE,
-    finite = TRUE
+  checkmate::assert_int(ar_order, lower = 1L)
+  checkmate::assert_flag(week_effect)
+  arp <- as.integer(ar_order)
+  d_core <- 3L + arp
+  p_info <- .validate_smc2_priors(
+    prior_lower, prior_upper, arp, d_core, proposal_scale, proposal_sd
   )
-  checkmate::assert_numeric(
-    prior_upper,
-    len = 4L,
-    lower = 0.0,
-    any.missing = FALSE,
-    finite = TRUE
-  )
-  if (any(prior_lower > prior_upper)) {
-    cli::cli_abort("{.arg prior_lower} must not exceed {.arg prior_upper}.")
-  }
-  if (prior_upper[3L] > 1.0) {
-    cli::cli_abort("Upper bound for {.val phi} (entry 3) must not exceed 1.")
-  }
-  M <- as.integer(n_param_particles)
-  lo <- as.double(prior_lower)
-  hi <- as.double(prior_upper)
-  if (is.null(proposal_sd)) {
-    prop <- 0.18 * (hi - lo)
-  } else {
-    checkmate::assert_numeric(
-      proposal_sd,
-      len = 4L,
-      lower = 0.0,
-      any.missing = FALSE,
-      finite = TRUE
-    )
-    prop <- as.double(proposal_sd)
-  }
+  lo <- p_info$lo
+  hi <- p_info$hi
+  prop_scale <- p_info$prop_scale
+  prop <- p_info$prop
 
-  th_init <- matrix(0.0, nrow = 4L, ncol = M)
-  for (j in 1:4) {
-    th_init[j, ] <- if (hi[j] > lo[j]) {
-      stats::runif(M, min = lo[j], max = hi[j])
-    } else {
-      rep(lo[j], M)
-    }
+  if (week_effect && !is.null(dow_effect)) {
+    cli::cli_abort(
+      "Supply either fixed {.arg dow_effect} or {.code week_effect = TRUE}."
+    )
+  }
+  checkmate::assert_int(week_length, lower = 2L)
+  checkmate::assert_number(dow_prior_sd, lower = 1e-6, finite = TRUE)
+
+  M <- as.integer(n_param_particles)
+  th_init <- .sample_smc2_theta_init(lo, hi, arp, M)
+
+  dow_len_eff <- if (week_effect) {
+    as.integer(week_length)
+  } else if (!is.null(dow_effect)) {
+    as.integer(length(dow_effect))
+  } else {
+    0L
+  }
+  dow_init <- if (week_effect) {
+    matrix(
+      stats::rnorm(
+        (dow_len_eff - 1L) * M,
+        mean = 0.0,
+        sd = min(0.08, 0.25 * dow_prior_sd)
+      ),
+      nrow = dow_len_eff - 1L,
+      ncol = M
+    )
+  } else {
+    NULL
   }
 
   prep <- .prepare_smc_inputs(
@@ -366,6 +503,12 @@ cr_smc2 <- function(
     population = population,
     r0 = r0,
     ascertainment = ascertainment,
+    truncation = truncation,
+    dow_effect = dow_effect,
+    dow_len = dow_len_eff,
+    start_dow = start_dow,
+    ar_order = arp,
+    nowcast_draws = nowcast_draws,
     history = history,
     imports = imports,
     ess_threshold = ess_threshold,
@@ -377,33 +520,62 @@ cr_smc2 <- function(
   checkmate::assert_number(init_sd, lower = 0.0, finite = TRUE)
   checkmate::assert_int(nowcast_draws, lower = 0L)
 
+  prop_code <- switch(
+    proposal,
+    rw_cov = 0L,
+    independent = 1L,
+    rw_diag = 2L
+  )
   cfg <- c(
     prep$base_cfg,
     list(
+      as.integer(max_particles),
       M,
       as.integer(n_rejuvenate),
-      th_init,
+      as.integer(prop_code),
+      as.integer(week_effect),
+      as.double(min_accept_rate),
+      as.double(prop_scale),
+      as.double(dow_prior_sd),
       lo,
       hi,
       prop,
-      as.double(init_sd),
-      as.integer(nowcast_draws),
-      as.integer(max_particles),
-      as.double(min_accept_rate)
+      th_init,
+      dow_init,
+      as.double(init_sd)
     )
   )
   raw <- .Call(c_cr_smc2_run, cfg)
-  rownames(raw$theta_draws) <- c(
-    "sigma_global", "sigma_local", "phi", "dispersion"
-  )
+  phi_names <- if (arp == 1L) "phi" else paste0("phi", seq_len(arp))
+  th_names <- c("sigma_global", "sigma_local", phi_names, "dispersion")
+  rownames(raw$theta_draws) <- th_names
+  if (!is.null(raw$dow_draws)) {
+    rownames(raw$dow_draws) <- paste0("day", seq_len(dow_len_eff))
+  }
+
+  p_fin <- as.integer(raw$final_n_particles)
+  nc_fin <- min(as.integer(nowcast_draws), p_fin)
+  pf <- .slice_pf_particles(raw$pf, p_fin, nc_fin)
+
   th_means <- rowMeans(raw$theta_draws)
+  dow_w_out <- if (week_effect && !is.null(raw$dow_draws)) {
+    as.double(rowMeans(raw$dow_draws))
+  } else {
+    prep$dow_w
+  }
+  next_dow <- if (dow_len_eff >= 2L) {
+    ((prep$start_dow - 1L + prep$T) %% dow_len_eff) + 1L
+  } else {
+    1L
+  }
 
   return(structure(
     c(
-      raw$pf,
+      pf,
       list(
         theta_draws = raw$theta_draws,
         theta_log_lik = raw$theta_log_lik,
+        dow_draws = raw$dow_draws,
         log_evidence = raw$log_evidence,
         outer_ess = raw$outer_ess,
         accept_rate = raw$accept_rate,
@@ -411,22 +583,36 @@ cr_smc2 <- function(
         n_expansions = raw$n_expansions,
         n_strata = prep$S,
         n_times = prep$T,
-        n_particles = raw$final_n_particles,
+        n_particles = p_fin,
+        ar_order = arp,
         n_param_particles = M,
+        proposal = proposal,
         obs_mode = prep$obs_mode,
         obs_cases = prep$obs_cases,
         obs_tri = prep$obs_tri,
         model_spec = list(
           gi = as.double(gi),
+          pre_delay_w = prep$pre_delay_w,
           delay_w = prep$delay_w,
+          delay_arg = if (is.null(prep$pre_delay_w)) {
+            prep$delay_w
+          } else {
+            list(prep$pre_delay_w, prep$delay_w)
+          },
+          truncation = prep$trunc_w,
+          dow_w = dow_w_out,
+          dow_len = dow_len_eff,
+          start_dow = prep$start_dow,
+          next_start_dow = next_dow,
           coupling = prep$coup_mat,
           population = population,
           sigma_global = th_means[[1L]],
           sigma_local = th_means[[2L]],
-          phi = th_means[[3L]],
+          phi = as.double(th_means[2L + seq_len(arp)]),
+          ar_order = arp,
           r0 = prep$r0_vec,
           init_sd = as.double(init_sd),
-          dispersion = th_means[[4L]],
+          dispersion = th_means[[d_core]],
           rho = prep$rho_vec,
           ess_threshold = as.double(ess_threshold),
           nowcast_draws = as.integer(nowcast_draws)
@@ -451,15 +637,16 @@ cr_smc2 <- function(
 #' @param imports Optional `S x T_new` matrix (or vector) of new imported
 #'   infections.
 #'
-#' @return An updated `"cr_smc_fit"` object covering the new window, with
-#'   cumulative `log_lik` and updated terminal particle state.
+#' @return An updated `"cr_smc_fit"` object covering the combined window, with
+#'   cumulative `log_lik`, updated terminal particle state, and advanced
+#'   day-of-week index.
 #' @family smc
 #' @export
 #' @examplesIf cr_has_lib()
 #' set.seed(7)
 #' gi <- c(0.3, 0.5, 0.2)
 #' inf <- cr_recurrence_simple(gi, rt = rep(1.2, 18), history = c(6, 7, 8))
-#' obs <- rpois(18, inf)
+#' obs <- stats::rnbinom(18, mu = inf, size = 12)
 #' fit1 <- cr_smc(obs[1:14], gi = gi, delay = 1.0, n_particles = 150L)
 #' fit2 <- cr_update(fit1, obs[15:18])
 #' fit2$n_times
@@ -514,6 +701,8 @@ cr_update <- function(fit, new_observations, imports = NULL) {
     )
   }
 
+  cur_dow_len <- as.integer(ms$dow_len %||% 0L)
+  cur_start_dow <- ms$next_start_dow %||% 1L
   prep <- .prepare_smc_inputs(
     observations = new_observations,
     gi = ms$gi,
@@ -525,6 +714,12 @@ cr_update <- function(fit, new_observations, imports = NULL) {
     population = ms$population,
     r0 = ms$r0,
     ascertainment = ms$rho,
+    truncation = ms$truncation,
+    dow_effect = ms$dow_w,
+    dow_len = cur_dow_len,
+    start_dow = cur_start_dow,
+    ar_order = ms$ar_order,
+    nowcast_draws = ms$nowcast_draws,
     history = NULL,
     imports = imp_pad,
     ess_threshold = ms$ess_threshold,
@@ -540,11 +735,15 @@ cr_update <- function(fit, new_observations, imports = NULL) {
       ms$sigma_local,
       ms$phi,
       ms$dispersion,
-      ms$init_sd,
-      ms$nowcast_draws
+      ms$init_sd
     )
   )
   raw <- .Call(c_cr_smc_run, cfg)
+  ms_next <- ms
+  if (cur_dow_len >= 2L) {
+    ms_next$next_start_dow <- ((cur_start_dow - 1L + prep$T) %% cur_dow_len) +
+      1L
+  }
   return(structure(
     list(
       log_lik = fit$log_lik + raw$log_lik,
@@ -568,10 +767,11 @@ cr_update <- function(fit, new_observations, imports = NULL) {
       n_strata = S,
       n_times = fit$n_times + prep$T,
       n_particles = fit$n_particles,
+      ar_order = ms$ar_order,
       obs_mode = 0L,
       obs_cases = cbind(fit$obs_cases, prep$obs_cases),
       obs_tri = NULL,
-      model_spec = ms
+      model_spec = ms_next
     ),
     class = "cr_smc_fit"
   ))
@@ -584,6 +784,175 @@ cr_update <- function(fit, new_observations, imports = NULL) {
   out[, seq_len(da[2L]), ] <- a
   out[, da[2L] + seq_len(db[2L]), ] <- b
   return(out)
+}
+
+.slice_pf_particles <- function(pf, n_p, n_nc) {
+  idx_p <- seq_len(n_p)
+  pf$rt_draws <- pf$rt_draws[, , idx_p, drop = FALSE]
+  pf$infections_draws <- pf$infections_draws[, , idx_p, drop = FALSE]
+  pf$expected_reports_draws <-
+    pf$expected_reports_draws[, , idx_p, drop = FALSE]
+  if (!is.null(pf$nowcast_draws)) {
+    pf$nowcast_draws <- pf$nowcast_draws[, , seq_len(n_nc), drop = FALSE]
+  }
+  if (!is.null(pf$final_state)) {
+    pf$final_state <- pf$final_state[, idx_p, drop = FALSE]
+  }
+  pf$final_log_rt <- pf$final_log_rt[, , idx_p, drop = FALSE]
+  if (!is.null(pf$final_delay_tail)) {
+    pf$final_delay_tail <- pf$final_delay_tail[, , idx_p, drop = FALSE]
+  }
+  return(pf)
+}
+
+.validate_smc2_priors <- function(
+  prior_lower, prior_upper, arp, d_core, proposal_scale, proposal_sd
+) {
+  if (is.null(prior_lower)) {
+    prior_lower <- if (arp == 1L) {
+      c(0.0, 0.01, 0.85, 2.0)
+    } else {
+      c(0.0, 0.01, rep(-0.5, arp), 2.0)
+    }
+  }
+  if (is.null(prior_upper)) {
+    prior_upper <- if (arp == 1L) {
+      c(0.15, 0.25, 1.0, 50.0)
+    } else {
+      c(0.15, 0.25, rep(1.2, arp), 50.0)
+    }
+  }
+  checkmate::assert_numeric(
+    prior_lower,
+    len = d_core,
+    any.missing = FALSE,
+    finite = TRUE
+  )
+  checkmate::assert_numeric(
+    prior_upper,
+    len = d_core,
+    any.missing = FALSE,
+    finite = TRUE
+  )
+  lo <- as.double(prior_lower)
+  hi <- as.double(prior_upper)
+  if (lo[1L] < 0.0 || lo[2L] < 0.0) {
+    cli::cli_abort("Lower bounds for {.val sigma} must be non-negative.")
+  }
+  if (lo[d_core] <= 0.0) {
+    cli::cli_abort(
+      "Lower bound for {.arg dispersion} must be strictly positive (> 0)."
+    )
+  }
+  if (any(lo > hi)) {
+    cli::cli_abort("{.arg prior_lower} must not exceed {.arg prior_upper}.")
+  }
+  if (arp == 1L && (abs(lo[3L]) > 1.0 || abs(hi[3L]) > 1.0)) {
+    cli::cli_abort("Bounds for AR(1) {.val phi} must lie in [-1, 1].")
+  }
+  prop_scale <- proposal_scale %||% 0.0
+  checkmate::assert_number(prop_scale, lower = 0.0, finite = TRUE)
+  prop <- NULL
+  if (!is.null(proposal_sd)) {
+    checkmate::assert_numeric(
+      proposal_sd,
+      len = d_core,
+      any.missing = FALSE,
+      finite = TRUE
+    )
+    prop <- as.double(proposal_sd)
+    if (any(prop[hi > lo] <= 0.0)) {
+      cli::cli_abort(
+        "{.arg proposal_sd} entries for free parameters must be > 0."
+      )
+    }
+  }
+  return(list(lo = lo, hi = hi, prop_scale = prop_scale, prop = prop))
+}
+
+.ar_is_stable <- function(phi) {
+  p <- length(phi)
+  if (p == 0L) {
+    return(TRUE)
+  }
+  rho <- 1.0 - 1e-6
+  if (p == 1L) {
+    return(is.finite(phi[[1L]]) && abs(phi[[1L]] * rho) < 1.0)
+  }
+  if (!all(is.finite(phi))) {
+    return(FALSE)
+  }
+  rp <- rho
+  a <- numeric(p)
+  b <- numeric(p)
+  for (k in seq_len(p)) {
+    a[k] <- -phi[[k]] * rp
+    rp <- rp * rho
+  }
+  for (m in rev(seq_len(p))) {
+    kappa <- a[m]
+    if (abs(kappa) >= 1.0) {
+      return(FALSE)
+    }
+    if (m == 1L) {
+      break
+    }
+    denom <- 1.0 - kappa * kappa
+    if (denom <= 0.0) {
+      return(FALSE)
+    }
+    for (j in seq_len(m - 1L)) {
+      b[j] <- (a[j] - kappa * a[m - j]) / denom
+    }
+    a[seq_len(m - 1L)] <- b[seq_len(m - 1L)]
+  }
+  return(TRUE)
+}
+
+.sample_smc2_theta_init <- function(lo, hi, arp, M) {
+  d_core <- 3L + arp
+  th <- matrix(0.0, nrow = d_core, ncol = M)
+  ar_idx <- 2L + seq_len(arp)
+  for (m in seq_len(M)) {
+    for (j in seq_len(d_core)) {
+      th[j, m] <- if (hi[j] > lo[j]) {
+        stats::runif(1L, min = lo[j], max = hi[j])
+      } else {
+        lo[j]
+      }
+    }
+    if (arp >= 2L && !.ar_is_stable(th[ar_idx, m])) {
+      found <- FALSE
+      for (attempt in seq_len(1000L)) {
+        cand <- vapply(
+          ar_idx,
+          function(j) {
+            if (hi[j] > lo[j]) {
+              return(stats::runif(1L, lo[j], hi[j]))
+            }
+            return(lo[j])
+          },
+          numeric(1L)
+        )
+        if (.ar_is_stable(cand)) {
+          th[ar_idx, m] <- cand
+          found <- TRUE
+          break
+        }
+      }
+      if (!found) {
+        zero_pt <- pmin(pmax(0.0, lo[ar_idx]), hi[ar_idx])
+        if (.ar_is_stable(zero_pt)) {
+          th[ar_idx, m] <- zero_pt
+        } else {
+          cli::cli_abort(
+            "Could not find a stationary AR({arp}) point inside prior bounds."
+          )
+        }
+      }
+    }
+  }
+  return(th)
 }
 
 .parse_smc_observations <- function(observations, obs_type) {
@@ -646,43 +1015,70 @@ cr_update <- function(fit, new_observations, imports = NULL) {
   ))
 }
 
-.parse_smc_delay <- function(delay, S, obs_mode, obs_tri) {
-  if (is.matrix(delay)) {
+.as_delay_matrix <- function(x, S, name = "delay") {
+  if (is.matrix(x)) {
     checkmate::assert_numeric(
-      delay,
+      x,
       lower = 0.0,
       any.missing = FALSE,
-      finite = TRUE
+      finite = TRUE,
+      .var.name = name
     )
     checkmate::assert_matrix(
-      delay,
+      x,
       mode = "numeric",
       nrows = S,
-      any.missing = FALSE
-    )
-    delay_w <- matrix(as.double(delay), nrow = S, ncol = ncol(delay))
-  } else {
-    checkmate::assert_numeric(
-      delay,
-      min.len = 1L,
-      lower = 0.0,
+      min.cols = 1L,
       any.missing = FALSE,
-      finite = TRUE
+      .var.name = name
     )
-    delay_w <- matrix(
-      rep(as.double(delay), each = S),
-      nrow = S,
-      ncol = length(delay)
-    )
+    return(matrix(as.double(x), nrow = S, ncol = ncol(x)))
   }
-  L_d <- ncol(delay_w)
+  checkmate::assert_numeric(
+    x,
+    min.len = 1L,
+    lower = 0.0,
+    any.missing = FALSE,
+    finite = TRUE,
+    .var.name = name
+  )
+  return(matrix(rep(as.double(x), each = S), nrow = S, ncol = length(x)))
+}
+
+.parse_smc_delay <- function(delay, S, obs_mode, obs_tri) {
+  pre_delay_w <- NULL
+  L_pre <- 0L
+  if (is.list(delay)) {
+    checkmate::assert_list(delay, min.len = 1L)
+    k_stages <- length(delay)
+    if (k_stages == 1L) {
+      delay_w <- .as_delay_matrix(delay[[1L]], S, "delay[[1]]")
+    } else if (obs_mode == 0L) {
+      delay_w <- cr_compose_delays(delay, n_strata = S)
+    } else {
+      delay_w <- .as_delay_matrix(delay[[k_stages]], S, "delay[[last]]")
+      pre_stages <- delay[seq_len(k_stages - 1L)]
+      pre_delay_w <- cr_compose_delays(pre_stages, n_strata = S)
+      L_pre <- as.integer(ncol(pre_delay_w))
+    }
+  } else {
+    delay_w <- .as_delay_matrix(delay, S, "delay")
+  }
+  L_d <- as.integer(ncol(delay_w))
   if (obs_mode == 1L && dim(obs_tri)[2L] != L_d) {
     cli::cli_abort(paste(
       "Triangle lag dimension ({dim(obs_tri)[2L]}) must match",
-      "{.arg delay} length ({L_d})."
+      "reporting delay length ({L_d})."
     ))
   }
-  return(delay_w)
+  L_eff <- if (L_pre > 0L) (L_pre + L_d - 1L) else L_d
+  return(list(
+    pre_delay_w = pre_delay_w,
+    delay_w = delay_w,
+    L_pre = L_pre,
+    L_d = L_d,
+    L_eff = L_eff
+  ))
 }
 
 .prepare_smc_inputs <- function(
@@ -696,6 +1092,12 @@ cr_update <- function(fit, new_observations, imports = NULL) {
   population,
   r0,
   ascertainment,
+  truncation,
+  dow_effect,
+  dow_len,
+  start_dow,
+  ar_order,
+  nowcast_draws,
   history,
   imports,
   ess_threshold,
@@ -722,8 +1124,55 @@ cr_update <- function(fit, new_observations, imports = NULL) {
   obs_cases <- parsed_obs$obs_cases
   obs_tri <- parsed_obs$obs_tri
 
-  delay_w <- .parse_smc_delay(delay, S, obs_mode, obs_tri)
-  L_d <- ncol(delay_w)
+  d_info <- .parse_smc_delay(delay, S, obs_mode, obs_tri)
+  pre_delay_w <- d_info$pre_delay_w
+  delay_w <- d_info$delay_w
+  L_pre <- d_info$L_pre
+  L_d <- d_info$L_d
+  L_eff <- d_info$L_eff
+
+  trunc_w <- NULL
+  L_trunc <- 0L
+  if (!is.null(truncation)) {
+    if (obs_mode != 0L) {
+      cli::cli_abort(
+        "{.arg truncation} is only supported for {.code obs_type = \"cases\"}."
+      )
+    }
+    checkmate::assert_numeric(
+      truncation,
+      min.len = 1L,
+      lower = 0.0,
+      any.missing = FALSE,
+      finite = TRUE
+    )
+    if (sum(truncation) <= 0.0) {
+      cli::cli_abort("{.arg truncation} must have positive sum.")
+    }
+    trunc_w <- as.double(truncation)
+    L_trunc <- as.integer(length(trunc_w))
+  }
+
+  dow_w <- NULL
+  if (!is.null(dow_effect)) {
+    checkmate::assert_numeric(
+      dow_effect,
+      min.len = 2L,
+      lower = 1e-9,
+      any.missing = FALSE,
+      finite = TRUE
+    )
+    dow_w <- as.double(dow_effect)
+    dow_len <- as.integer(length(dow_w))
+  }
+  dow_len <- as.integer(dow_len)
+  if (dow_len >= 2L) {
+    checkmate::assert_int(start_dow, lower = 1L, upper = dow_len)
+    start_dow_0 <- as.integer(start_dow - 1L)
+  } else {
+    checkmate::assert_int(start_dow, lower = 1L)
+    start_dow_0 <- 0L
+  }
 
   if (is.matrix(mixing)) {
     coup_mat <- cr_mixing_matrix(S, mixing = "custom", matrix = mixing)
@@ -744,12 +1193,12 @@ cr_update <- function(fit, new_observations, imports = NULL) {
   rho_vec <- .expand_stratum_vec(ascertainment, S, "ascertainment", upper = 1.0)
 
   hist_info <- .build_smc_seed(
-    init_state, history, obs_mode, obs_cases, obs_tri, rho_vec, gi, L_d,
+    init_state, history, obs_mode, obs_cases, obs_tri, rho_vec, gi, L_eff,
     r0_vec, coup_mat, S
   )
   hist_mat <- hist_info$hist_mat
   n_init_hist <- hist_info$n_init_hist
-  n_delay_tail <- .resolve_delay_tail(init_dtail, obs_mode, L_d, n_init_hist)
+  n_delay_tail <- .resolve_delay_tail(init_dtail, obs_mode, L_eff, n_init_hist)
 
   imp_mat <- NULL
   if (!is.null(imports)) {
@@ -770,14 +1219,23 @@ cr_update <- function(fit, new_observations, imports = NULL) {
     as.integer(S),
     as.integer(T_len),
     P,
+    as.integer(L_pre),
     as.integer(L_d),
+    as.integer(L_trunc),
     as.integer(start_time),
     as.integer(n_init_hist),
     as.integer(n_delay_tail),
     as.integer(obs_mode),
+    as.integer(ar_order),
+    as.integer(dow_len),
+    as.integer(start_dow_0),
+    as.integer(nowcast_draws),
     obs_cases,
     obs_tri,
+    pre_delay_w,
     delay_w,
+    trunc_w,
+    dow_w,
     rho_vec,
     imp_mat,
     hist_mat,
@@ -795,7 +1253,12 @@ cr_update <- function(fit, new_observations, imports = NULL) {
     obs_mode = obs_mode,
     obs_cases = obs_cases,
     obs_tri = obs_tri,
+    pre_delay_w = pre_delay_w,
     delay_w = delay_w,
+    trunc_w = trunc_w,
+    dow_w = dow_w,
+    dow_len = dow_len,
+    start_dow = as.integer(start_dow),
     coup_mat = coup_mat,
     r0_vec = r0_vec,
     rho_vec = rho_vec
@@ -819,15 +1282,15 @@ cr_update <- function(fit, new_observations, imports = NULL) {
 }
 
 .build_smc_seed <- function(
-  init_state, history, obs_mode, obs_cases, obs_tri, rho_vec, gi, L_d, r0_vec,
-  coup_mat, S
+  init_state, history, obs_mode, obs_cases, obs_tri, rho_vec, gi, L_eff,
+  r0_vec, coup_mat, S
 ) {
   if (!is.null(init_state)) {
     return(list(hist_mat = NULL, n_init_hist = 0L))
   }
   if (is.null(history)) {
     init_tot <- .estimate_seed_scale(obs_mode, obs_cases, obs_tri, rho_vec)
-    n_seed <- max(length(gi), L_d - 1L)
+    n_seed <- max(length(gi), L_eff - 1L)
     gr <- cr_growth(
       gi = as.double(gi),
       r0 = r0_vec,
@@ -846,12 +1309,12 @@ cr_update <- function(fit, new_observations, imports = NULL) {
   return(list(hist_mat = hist_mat, n_init_hist = ncol(hist_mat)))
 }
 
-.resolve_delay_tail <- function(init_dtail, obs_mode, L_d, n_init_hist) {
+.resolve_delay_tail <- function(init_dtail, obs_mode, L_eff, n_init_hist) {
   if (!is.null(init_dtail)) {
     return(dim(init_dtail)[2L])
   }
   if (obs_mode == 0L) {
-    return(min(max(L_d - 1L, 0L), n_init_hist))
+    return(min(max(L_eff - 1L, 0L), n_init_hist))
   }
   return(0L)
 }
@@ -877,6 +1340,22 @@ cr_update <- function(fit, new_observations, imports = NULL) {
   pcts <- trimws(pcts)
   pcts <- sub("\\.0+$", "", pcts)
   return(paste0("q", pcts))
+}
+
+.summarise_draws_table <- function(draws_mat, label_vec, probs, col_name) {
+  raw_q <- apply(draws_mat, 1L, stats::quantile, probs = probs, names = FALSE)
+  qs <- if (length(probs) == 1L) matrix(raw_q, ncol = 1L) else t(raw_q)
+  colnames(qs) <- .quantile_colnames(probs)
+  df <- data.frame(
+    name = label_vec,
+    mean = rowMeans(draws_mat),
+    sd = apply(draws_mat, 1L, stats::sd),
+    qs,
+    row.names = NULL,
+    check.names = FALSE
+  )
+  names(df)[1L] <- col_name
+  return(df)
 }
 
 #' Print a concise diagnostic overview of an SMC or SMC2 fit
@@ -927,7 +1406,8 @@ print.cr_smc_fit <- function(x, ...) {
 #' @param ... Additional unused arguments.
 #'
 #' @return A named list with `log_lik`, `min_ess`, `theta` (`data.frame` for
-#'   `cr_smc2_fit` fits or `NULL`), `rt_tail`, and `infections_tail`.
+#'   `cr_smc2_fit` fits or `NULL`), `dow` (`data.frame` when `week_effect =
+#'   TRUE`, otherwise `NULL`), `rt_tail`, and `infections_tail`.
 #' @family smc
 #' @export
 summary.cr_smc_fit <- function(
@@ -938,33 +1418,28 @@ summary.cr_smc_fit <- function(
   rt_df <- as.data.frame(object, variable = "rt", probs = probs)
   inf_df <- as.data.frame(object, variable = "infections", probs = probs)
   theta_df <- NULL
+  dow_df <- NULL
   if (inherits(object, "cr_smc2_fit")) {
-    raw_q <- apply(
+    theta_df <- .summarise_draws_table(
       object$theta_draws,
-      1L,
-      stats::quantile,
-      probs = probs,
-      names = FALSE
+      rownames(object$theta_draws),
+      probs,
+      "parameter"
     )
-    qs <- if (length(probs) == 1L) {
-      matrix(raw_q, ncol = 1L)
-    } else {
-      t(raw_q)
+    if (!is.null(object$dow_draws)) {
+      dow_df <- .summarise_draws_table(
+        object$dow_draws,
+        rownames(object$dow_draws),
+        probs,
+        "day"
+      )
     }
-    colnames(qs) <- .quantile_colnames(probs)
-    theta_df <- data.frame(
-      parameter = rownames(object$theta_draws),
-      mean = rowMeans(object$theta_draws),
-      sd = apply(object$theta_draws, 1L, stats::sd),
-      qs,
-      row.names = NULL,
-      check.names = FALSE
-    )
   }
   return(list(
     log_lik = object$log_lik,
     min_ess = min(object$ess),
     theta = theta_df,
+    dow = dow_df,
     rt_tail = utils::tail(rt_df, object$n_strata * min(5L, object$n_times)),
     infections_tail = utils::tail(
       inf_df, object$n_strata * min(5L, object$n_times)

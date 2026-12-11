@@ -18,8 +18,9 @@ matrix of new case observations.}
 infections.}
 }
 \value{
-An updated \code{"cr_smc_fit"} object covering the new window, with
-cumulative \code{log_lik} and updated terminal particle state.
+An updated \code{"cr_smc_fit"} object covering the combined window, with
+cumulative \code{log_lik}, updated terminal particle state, and advanced
+day-of-week index.
 }
 \description{
 Advances the terminal particle ensemble (\code{final_state}, \code{final_log_rt}, and
@@ -31,7 +32,7 @@ without refitting earlier history.
 set.seed(7)
 gi <- c(0.3, 0.5, 0.2)
 inf <- cr_recurrence_simple(gi, rt = rep(1.2, 18), history = c(6, 7, 8))
-obs <- rpois(18, inf)
+obs <- stats::rnbinom(18, mu = inf, size = 12)
 fit1 <- cr_smc(obs[1:14], gi = gi, delay = 1.0, n_particles = 150L)
 fit2 <- cr_update(fit1, obs[15:18])
 fit2$n_times
@@ -40,6 +41,7 @@ fit2$n_times
 \seealso{
 Other smc:
 \code{\link[=as.data.frame.cr_smc_fit]{as.data.frame.cr_smc_fit()}},
+\code{\link[=cr_compose_delays]{cr_compose_delays()}},
 \code{\link[=cr_mixing_matrix]{cr_mixing_matrix()}},
 \code{\link[=cr_smc]{cr_smc()}},
 \code{\link[=cr_smc2]{cr_smc2()}},

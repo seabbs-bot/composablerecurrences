@@ -1,4 +1,5 @@
 ABI
+AR
 Chopin
 CMD
 Codecov
@@ -21,6 +22,7 @@ Monte
 NFIDD
 ORCID
 PMF
+PMFs
 PMMH
 Papaspiliopoulos
 Poisson
@@ -63,6 +65,7 @@ reweighting
 rownames
 sim
 smc
+softmax
 speedup
 speedups
 stratum

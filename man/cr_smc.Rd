@@ -20,6 +20,9 @@ cr_smc(
   init_sd = 0.25,
   dispersion = 10,
   ascertainment = 1,
+  truncation = NULL,
+  dow_effect = NULL,
+  start_dow = 1L,
   history = NULL,
   imports = NULL,
   ess_threshold = 0.5,
@@ -39,8 +42,10 @@ time, with lag 0 in row 1 (\code{s + l > T} unreported cells may be \code{0} or
 
 \item{gi}{Numeric generation-interval PMF (lag 1 first).}
 
-\item{delay}{Numeric reporting-delay PMF (lag 0 first): vector of length
-\code{L_d} or \verb{S x L_d} matrix.}
+\item{delay}{Numeric reporting-delay PMF (lag 0 first: vector \code{L_d} or
+\verb{S x L_d} matrix), or a list of delay PMFs chaining multiple
+\code{EpiNow2}-style delay stages (\code{pre_delay} + reporting \code{delay} for reporting
+triangles, or composed into a single PMF for daily cases).}
 
 \item{obs_type}{Character; \code{"auto"} (detects 3D or \code{triangle} vs aggregated
 cases), \code{"cases"}, or \code{"triangle"}.}
@@ -62,18 +67,28 @@ all strata.}
 \item{sigma_local}{Non-negative SD of stratum-specific daily \verb{log R_\{k,t\}}
 innovations.}
 
-\item{phi}{Autoregressive persistence in \verb{(0, 1]} on \verb{log R_\{k,t\}} (\code{1.0}
-gives a random walk; \verb{< 1} reverts towards \code{log(r0)}).}
+\item{phi}{Numeric scalar or length-\code{p} AR(\code{p}) persistence coefficients on
+\verb{log R_\{k,t\}} (\code{1.0} gives an AR(1) random walk; must satisfy Schur-Cohn
+stability).}
 
 \item{r0}{Initial reproduction number (scalar or length-\code{S} vector).}
 
 \item{init_sd}{Initial \verb{log R_\{k,0\}} prior SD (\code{0.25} by default).}
 
-\item{dispersion}{Observation overdispersion (\code{0} for Poisson, \verb{> 0} for
-Negative Binomial size parameter \code{phi}; \code{10.0} Negative Binomial by
-default).}
+\item{dispersion}{Strictly positive Negative Binomial size parameter
+(\verb{> 0}; \code{10.0} by default).}
 
 \item{ascertainment}{Scalar or length-\code{S} reporting probability in \verb{(0, 1]}.}
+
+\item{truncation}{Optional numeric right-truncation delay PMF (lag 0 first)
+used for right-truncated nowcasting when \code{obs_type = "cases"}. Disallowed
+when \code{obs_type = "triangle"}.}
+
+\item{dow_effect}{Optional positive day-of-week multiplier vector of length
+\code{W >= 2L} (normalised internally to mean \code{1.0}).}
+
+\item{start_dow}{Integer 1-based day index in \verb{1..W} for the first report
+step (\code{1L} by default).}
 
 \item{history}{Optional pre-start infection seed (\verb{S x H} matrix or vector).
 When \code{NULL}, an exponential seed is computed via \code{\link[=cr_growth]{cr_growth()}} from initial
@@ -91,13 +106,13 @@ observations and \code{r0}.}
 An S3 object of class \code{"cr_smc_fit"} containing marginal
 \code{log_lik}, \code{ess}, posterior draws (\code{rt_draws}, \code{infections_draws},
 \code{expected_reports_draws}, \code{nowcast_draws}), and terminal particle state
-for online updating via \code{\link[=cr_update]{cr_update()}}.
+(\code{final_state}, \verb{S x ar_order x P} \code{final_log_rt}, \code{final_delay_tail}) for
+online updating via \code{\link[=cr_update]{cr_update()}}.
 }
 \description{
 Estimates latent time-varying reproduction numbers \verb{R_\{k,t\}}, infections,
-expected reports, and optional right-truncated reporting-triangle nowcasts
-across \code{S} coupled strata using a C-level bootstrap particle filter backed
-by \code{cr_recurrence_step_particles} and \code{cr_contributions}.
+expected reports, and optional right-truncated nowcasts across \code{S} coupled
+strata using a trimmed-Julia Negative Binomial bootstrap particle filter.
 }
 \examples{
 \dontshow{if (cr_has_lib()) withAutoprint(\{ # examplesIf}
@@ -105,7 +120,7 @@ set.seed(42)
 gi <- c(0.2, 0.5, 0.3)
 delay <- c(0.3, 0.5, 0.2)
 inf <- cr_recurrence_simple(gi, rt = rep(1.25, 25), history = c(8, 9, 10))
-obs <- rpois(25, cr_convolve(inf, delay))
+obs <- stats::rnbinom(25, mu = cr_convolve(inf, delay), size = 12)
 fit <- cr_smc(obs, gi = gi, delay = delay, n_particles = 200L)
 fit
 \dontshow{\}) # examplesIf}
@@ -113,6 +128,7 @@ fit
 \seealso{
 Other smc:
 \code{\link[=as.data.frame.cr_smc_fit]{as.data.frame.cr_smc_fit()}},
+\code{\link[=cr_compose_delays]{cr_compose_delays()}},
 \code{\link[=cr_mixing_matrix]{cr_mixing_matrix()}},
 \code{\link[=cr_smc2]{cr_smc2()}},
 \code{\link[=cr_step_particles]{cr_step_particles()}},

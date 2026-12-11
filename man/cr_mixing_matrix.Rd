@@ -46,6 +46,7 @@ cr_mixing_matrix(3L, mixing = "assortative", epsilon = 0.15)
 \seealso{
 Other smc:
 \code{\link[=as.data.frame.cr_smc_fit]{as.data.frame.cr_smc_fit()}},
+\code{\link[=cr_compose_delays]{cr_compose_delays()}},
 \code{\link[=cr_smc]{cr_smc()}},
 \code{\link[=cr_smc2]{cr_smc2()}},
 \code{\link[=cr_step_particles]{cr_step_particles()}},
