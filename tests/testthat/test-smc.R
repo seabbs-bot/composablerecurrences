@@ -238,7 +238,7 @@ test_that("cr_smc2 expands inner particles on low acceptance", {
   expect_identical(dim(upd$rt_draws)[3L], 80L)
 })
 
-test_that("cr_smc and cr_smc2 default to Negative Binomial and accept Poisson", {
+test_that("cr_smc and cr_smc2 default to NegBin and accept Poisson", {
   skip_if_no_cr_lib()
   set.seed(505)
 

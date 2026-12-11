@@ -186,7 +186,7 @@ fit_naive <- cr_smc(
 
 ## Fit a model accounting for right truncation {#truncation}
 
-When passing `tri_day28` with `obs_type = "triangle"`, `cr_smc2()` evaluates a Negative Binomial likelihood by default over reported cells `s + l <= T` (set dispersion to `0` for Poisson).
+When passing `tri_day28` with `obs_type = "triangle"`, `cr_smc2()` evaluates a Negative Binomial likelihood by default over reported cells `s + l <= T` (set `dispersion` to `0` for Poisson).
 At the same time it estimates $\theta = (\sigma_{\text{global}}, \sigma_{\text{local}}, \phi, \text{dispersion})$, adapts the inner particle count up to `max_particles` when rejuvenation acceptance drops below `min_accept_rate`, and draws completed nowcasts.
 
 ```{r fit-triangle}

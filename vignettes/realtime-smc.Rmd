@@ -317,7 +317,7 @@ fit2 <- cr_smc2(
 )
 ```
 
-```{r fit-smc2, details = "Click to expand for plot code", fig.height = 5.0, fig.alt = "Posterior SMC2 distributions for sigma_global, sigma_local, phi, and Location 1 Rt."}
+```{r fit-smc2, details = "Click to expand for plot code", fig.height = 5.0, fig.alt = "Posterior SMC2 distributions for sigma_global, sigma_local, phi, dispersion, and Location 1 Rt."}
 p_names <- c("sigma[global]", "sigma[local]", "phi", "dispersion")
 theta_df <- lapply(1:4, function(k) {
   return(data.frame(
