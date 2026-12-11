@@ -8,7 +8,7 @@
 ## Citation
 
 Source:
-[`DESCRIPTION`](https://github.com/seabbs-bot/composablerecurrences/blob/main/DESCRIPTION)
+[`DESCRIPTION`](https://github.com/seabbs-bot/composablerecurrences/blob/clib-v0.2.0/DESCRIPTION)
 
 Abbott S (2026). *composablerecurrences: Composable Recurrences,
 Reporting Triangles, and Real-Time SMC2*. R package version 0.0.0.1000,
