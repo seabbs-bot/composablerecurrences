@@ -10,6 +10,8 @@ cr_smc2(
   delay = 1,
   obs_type = c("auto", "cases", "triangle"),
   n_particles = 128L,
+  max_particles = 4L * n_particles,
+  min_accept_rate = 0.2,
   n_param_particles = 48L,
   n_rejuvenate = 2L,
   prior_lower = c(0, 0.01, 0.85, 0),
@@ -46,8 +48,16 @@ time, with lag 0 in row 1 (\code{s + l > T} unreported cells may be \code{0} or
 \item{obs_type}{Character; \code{"auto"} (detects 3D or \code{triangle} vs aggregated
 cases), \code{"cases"}, or \code{"triangle"}.}
 
-\item{n_particles}{Integer number of inner state particles \code{P} per parameter
-particle (\code{128L} by default).}
+\item{n_particles}{Integer initial number of inner state particles \code{P} per
+parameter particle (\code{128L} by default).}
+
+\item{max_particles}{Integer upper bound on inner state particles when
+adaptively expanding during PMMH rejuvenation (\code{4L * n_particles} by
+default). Set equal to \code{n_particles} to keep the inner ensemble fixed.}
+
+\item{min_accept_rate}{Numeric minimum PMMH rejuvenation acceptance rate in
+\verb{[0, 1]} before doubling the inner particle count up to \code{max_particles}
+following Chopin, Jacob, and Papaspiliopoulos (2013) (\code{0.2} by default).}
 
 \item{n_param_particles}{Integer number of outer hyperparameter particles
 \code{M >= 4L} (\code{48L} by default).}

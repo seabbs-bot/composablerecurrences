@@ -229,8 +229,14 @@ cr_smc <- function(
 #' reporting-triangle nowcasts.
 #'
 #' @inheritParams cr_smc
-#' @param n_particles Integer number of inner state particles `P` per parameter
-#'   particle (`128L` by default).
+#' @param n_particles Integer initial number of inner state particles `P` per
+#'   parameter particle (`128L` by default).
+#' @param max_particles Integer upper bound on inner state particles when
+#'   adaptively expanding during PMMH rejuvenation (`4L * n_particles` by
+#'   default). Set equal to `n_particles` to keep the inner ensemble fixed.
+#' @param min_accept_rate Numeric minimum PMMH rejuvenation acceptance rate in
+#'   `[0, 1]` before doubling the inner particle count up to `max_particles`
+#'   following Chopin, Jacob, and Papaspiliopoulos (2013) (`0.2` by default).
 #' @param n_param_particles Integer number of outer hyperparameter particles
 #'   `M >= 4L` (`48L` by default).
 #' @param n_rejuvenate Integer number of PMMH rejuvenation sweeps after outer
@@ -270,6 +276,8 @@ cr_smc2 <- function(
   delay = 1.0,
   obs_type = c("auto", "cases", "triangle"),
   n_particles = 128L,
+  max_particles = 4L * n_particles,
+  min_accept_rate = 0.2,
   n_param_particles = 48L,
   n_rejuvenate = 2L,
   prior_lower = c(0.0, 0.01, 0.85, 0.0),
@@ -287,6 +295,14 @@ cr_smc2 <- function(
   nowcast_draws = 100L
 ) {
   .ensure_cr_lib()
+  checkmate::assert_int(n_particles, lower = 10L)
+  checkmate::assert_int(max_particles, lower = as.integer(n_particles))
+  checkmate::assert_number(
+    min_accept_rate,
+    lower = 0.0,
+    upper = 1.0,
+    finite = TRUE
+  )
   checkmate::assert_int(n_param_particles, lower = 4L)
   checkmate::assert_int(n_rejuvenate, lower = 0L)
   checkmate::assert_numeric(
@@ -366,7 +382,9 @@ cr_smc2 <- function(
       hi,
       prop,
       as.double(init_sd),
-      as.integer(nowcast_draws)
+      as.integer(nowcast_draws),
+      as.integer(max_particles),
+      as.double(min_accept_rate)
     )
   )
   raw <- .Call(c_cr_smc2_run, cfg)
@@ -384,9 +402,11 @@ cr_smc2 <- function(
         log_evidence = raw$log_evidence,
         outer_ess = raw$outer_ess,
         accept_rate = raw$accept_rate,
+        initial_n_particles = prep$P,
+        n_expansions = raw$n_expansions,
         n_strata = prep$S,
         n_times = prep$T,
-        n_particles = prep$P,
+        n_particles = raw$final_n_particles,
         n_param_particles = M,
         obs_mode = prep$obs_mode,
         obs_cases = prep$obs_cases,
@@ -880,11 +900,12 @@ print.cr_smc_fit <- function(x, ...) {
   if (inherits(x, "cr_smc2_fit")) {
     cat(
       sprintf(
-        "  Outer: %d (ESS %.1f, accept %.1f%%, log-evidence %.2f)\n",
+        "  Outer: %d (ESS %.1f, accept %.1f%%, log-evidence %.2f, expansions %d)\n",
         x$n_param_particles,
         x$outer_ess,
         100 * x$accept_rate,
-        x$log_evidence
+        x$log_evidence,
+        x$n_expansions
       )
     )
   }

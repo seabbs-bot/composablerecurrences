@@ -656,35 +656,43 @@ SEXP c_cr_smc2_run(SEXP s_cfg) {
   const double *prop_sd = REAL(VECTOR_ELT(s_cfg, 27)); /* length 4 */
   double init_sd = REAL(VECTOR_ELT(s_cfg, 28))[0];
   int32_t n_nc = INTEGER(VECTOR_ELT(s_cfg, 29))[0];
+  int32_t P_max = INTEGER(VECTOR_ELT(s_cfg, 30))[0];
+  double min_acc = REAL(VECTOR_ELT(s_cfg, 31))[0];
+  if (P_max < sp.P) {
+    P_max = sp.P;
+  }
 
   double eff_prop[4];
   for (int j = 0; j < 4; ++j) {
     eff_prop[j] = (th_hi[j] > th_lo[j]) ? prop_sd[j] : 0.0;
   }
 
-  int32_t S = sp.S, T = sp.T, P = sp.P;
+  int32_t S = sp.S, T = sp.T, P_cur = sp.P;
   int32_t tot_len = sp.n_delay_tail + T;
-  size_t st_n = (size_t)sp.state_len * (size_t)P;
-  size_t sp_n = (size_t)S * (size_t)P;
+  size_t st_n_max = (size_t)sp.state_len * (size_t)P_max;
+  size_t sp_n_max = (size_t)S * (size_t)P_max;
   size_t ib_stride = (size_t)S * (size_t)tot_len;
-  size_t ib_n = ib_stride * (size_t)P;
+  size_t ib_n_max = ib_stride * (size_t)P_max;
 
-  double *state_cur = (double *)R_alloc(st_n, sizeof(double));
-  double *state_tmp = (double *)R_alloc(st_n, sizeof(double));
-  double *lrt_cur = (double *)R_alloc(sp_n, sizeof(double));
-  double *lrt_tmp = (double *)R_alloc(sp_n, sizeof(double));
-  double *rt_step = (double *)R_alloc(sp_n, sizeof(double));
-  double *y_step = (double *)R_alloc(sp_n, sizeof(double));
-  double *inf_buf = (double *)R_alloc(ib_n, sizeof(double));
-  double *inf_tmp = (double *)R_alloc(ib_n, sizeof(double));
-  double *log_w = (double *)R_alloc((size_t)P, sizeof(double));
-  double *norm_w = (double *)R_alloc((size_t)P, sizeof(double));
-  int32_t *anc_step = (int32_t *)R_alloc((size_t)P, sizeof(int32_t));
+  double *state_cur = (double *)R_alloc(st_n_max, sizeof(double));
+  double *state_tmp = (double *)R_alloc(st_n_max, sizeof(double));
+  double *lrt_cur = (double *)R_alloc(sp_n_max, sizeof(double));
+  double *lrt_tmp = (double *)R_alloc(sp_n_max, sizeof(double));
+  double *rt_step = (double *)R_alloc(sp_n_max, sizeof(double));
+  double *y_step = (double *)R_alloc(sp_n_max, sizeof(double));
+  double *inf_buf = (double *)R_alloc(ib_n_max, sizeof(double));
+  double *inf_tmp = (double *)R_alloc(ib_n_max, sizeof(double));
+  double *log_w = (double *)R_alloc((size_t)P_max, sizeof(double));
+  double *norm_w = (double *)R_alloc((size_t)P_max, sizeof(double));
+  int32_t *anc_step = (int32_t *)R_alloc((size_t)P_max, sizeof(int32_t));
 
   double *theta = (double *)R_alloc(4 * (size_t)M, sizeof(double));
   double *theta_tmp = (double *)R_alloc(4 * (size_t)M, sizeof(double));
   double *ll_m = (double *)R_alloc((size_t)M, sizeof(double));
   double *ll_tmp = (double *)R_alloc((size_t)M, sizeof(double));
+  double *new_ll = (double *)R_alloc((size_t)M, sizeof(double));
+  double *ex_lw = (double *)R_alloc((size_t)M, sizeof(double));
+  double *ex_w = (double *)R_alloc((size_t)M, sizeof(double));
   double *w_m = (double *)R_alloc((size_t)M, sizeof(double));
   int32_t *anc_m = (int32_t *)R_alloc((size_t)M, sizeof(int32_t));
   memcpy(theta, th_init, 4 * (size_t)M * sizeof(double));
@@ -736,13 +744,17 @@ SEXP c_cr_smc2_run(SEXP s_cfg) {
 
   int32_t n_acc = 0;
   int32_t n_prop = 0;
+  int32_t n_expansions = 0;
   int any_free = 0;
   for (int j = 0; j < 4; ++j) {
     if (eff_prop[j] > 0.0) {
       any_free = 1;
     }
   }
-  for (int32_t step = 0; step < n_rejuv && any_free; ++step) {
+  int32_t sweep_limit = n_rejuv;
+  for (int32_t step = 0; step < sweep_limit && any_free; ++step) {
+    int32_t step_acc = 0;
+    int32_t step_prop = 0;
     for (int32_t m = 0; m < M; ++m) {
       double cand[4];
       for (int j = 0; j < 4; ++j) {
@@ -750,6 +762,7 @@ SEXP c_cr_smc2_run(SEXP s_cfg) {
             ((eff_prop[j] > 0.0) ? eff_prop[j] * norm_rand() : 0.0);
       }
       ++n_prop;
+      ++step_prop;
       double lp = prior_logpdf(cand, th_lo, th_hi);
       if (!R_FINITE(lp)) {
         continue;
@@ -763,9 +776,78 @@ SEXP c_cr_smc2_run(SEXP s_cfg) {
         memcpy(theta + 4 * m, cand, 4 * sizeof(double));
         ll_m[m] = cand_ll;
         ++n_acc;
+        ++step_acc;
+      }
+    }
+    /* Adaptive P_x expansion with exchange importance reweighting
+       (Chopin, Jacob & Papaspiliopoulos 2013, Section 3.4). */
+    if (step_prop > 0 && ((double)step_acc / (double)step_prop) < min_acc &&
+        P_cur < P_max && n_expansions < 10) {
+      int32_t P_next = (P_cur <= P_max / 2) ? (P_cur * 2) : P_max;
+      sp.P = P_next;
+      double max_ex = R_NegInf;
+      for (int32_t m = 0; m < M; ++m) {
+        const double *tm = theta + 4 * m;
+        double lp = prior_logpdf(tm, th_lo, th_hi);
+        if (!R_FINITE(lp)) {
+          new_ll[m] = R_NegInf;
+          ex_lw[m] = R_NegInf;
+          continue;
+        }
+        double nll = lp + cr_pf_eval(
+            &sp, tm[0], tm[1], tm[2], tm[3], init_sd,
+            state_cur, state_tmp, lrt_cur, lrt_tmp, rt_step, y_step,
+            inf_buf, inf_tmp, log_w, norm_w, anc_step, NULL, NULL, NULL, 0
+        );
+        new_ll[m] = nll;
+        double diff =
+            (R_FINITE(nll) && R_FINITE(ll_m[m])) ? (nll - ll_m[m]) : R_NegInf;
+        ex_lw[m] = diff;
+        if (diff > max_ex) {
+          max_ex = diff;
+        }
+      }
+      if (R_FINITE(max_ex)) {
+        double sum_ex = 0.0;
+        for (int32_t m = 0; m < M; ++m) {
+          ex_w[m] = R_FINITE(ex_lw[m]) ? exp(ex_lw[m] - max_ex) : 0.0;
+          sum_ex += ex_w[m];
+        }
+        if (sum_ex > 0.0 && R_FINITE(sum_ex)) {
+          log_ev += max_ex + log(sum_ex / (double)M);
+          double ex_sq = 0.0;
+          for (int32_t m = 0; m < M; ++m) {
+            ex_w[m] /= sum_ex;
+            ex_sq += ex_w[m] * ex_w[m];
+          }
+          outer_ess = 1.0 / ex_sq;
+          systematic_resample(M, ex_w, anc_m);
+          for (int32_t m = 0; m < M; ++m) {
+            int32_t a = anc_m[m];
+            memcpy(theta_tmp + 4 * m, theta + 4 * a, 4 * sizeof(double));
+            ll_tmp[m] = new_ll[a];
+          }
+          memcpy(theta, theta_tmp, 4 * (size_t)M * sizeof(double));
+          memcpy(ll_m, ll_tmp, (size_t)M * sizeof(double));
+          P_cur = P_next;
+          ++n_expansions;
+          if (step + 1 == sweep_limit) {
+            ++sweep_limit;
+          }
+        } else {
+          sp.P = P_cur;
+        }
+      } else {
+        sp.P = P_cur;
       }
     }
   }
+
+  int32_t P = P_cur;
+  sp.P = P;
+  size_t st_n = (size_t)sp.state_len * (size_t)P;
+  size_t sp_n = (size_t)S * (size_t)P;
+  size_t ib_n = ib_stride * (size_t)P;
 
   /* Sample latent state and nowcast trajectories across stratified posterior
      theta draws so uncertainty over hyperparameters propagates to draws. */
@@ -878,10 +960,14 @@ SEXP c_cr_smc2_run(SEXP s_cfg) {
   ++nprot;
   SEXP s_acc = PROTECT(Rf_ScalarReal(acc_rate));
   ++nprot;
+  SEXP s_final_p = PROTECT(Rf_ScalarInteger(P_cur));
+  ++nprot;
+  SEXP s_nexp = PROTECT(Rf_ScalarInteger(n_expansions));
+  ++nprot;
 
   const char *nms[] = {
       "theta_draws", "theta_log_lik", "log_evidence", "outer_ess",
-      "accept_rate", "pf", ""
+      "accept_rate", "final_n_particles", "n_expansions", "pf", ""
   };
   SEXP res = PROTECT(Rf_mkNamed(VECSXP, nms));
   ++nprot;
@@ -890,7 +976,9 @@ SEXP c_cr_smc2_run(SEXP s_cfg) {
   SET_VECTOR_ELT(res, 2, s_ev);
   SET_VECTOR_ELT(res, 3, s_oess);
   SET_VECTOR_ELT(res, 4, s_acc);
-  SET_VECTOR_ELT(res, 5, s_pf);
+  SET_VECTOR_ELT(res, 5, s_final_p);
+  SET_VECTOR_ELT(res, 6, s_nexp);
+  SET_VECTOR_ELT(res, 7, s_pf);
 
   UNPROTECT(nprot);
   return res;

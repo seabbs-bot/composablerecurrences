@@ -6,11 +6,14 @@
 \alias{composablerecurrences-package}
 \title{composablerecurrences: Composable Recurrences, Reporting Triangles, and Real-Time SMC2}
 \description{
+\if{html}{\figure{logo.svg}{options: style='float: right' alt='logo' width='120'}}
+
 Discrete-time renewal equations, susceptible depletion, multi-strata mixing, delay convolutions, right-truncated reporting triangles, and sequential Monte Carlo (SMC and SMC2) real-time inference backed by the 'ComposableRecurrences.jl' C shared library.
 }
 \seealso{
 Useful links:
 \itemize{
+  \item \url{https://seabbs-bot.github.io/composablerecurrences/}
   \item \url{https://github.com/seabbs-bot/composablerecurrences}
   \item Report bugs at \url{https://github.com/seabbs-bot/composablerecurrences/issues}
 }
