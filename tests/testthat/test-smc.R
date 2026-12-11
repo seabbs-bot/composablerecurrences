@@ -237,3 +237,54 @@ test_that("cr_smc2 expands inner particles on low acceptance", {
   expect_identical(upd$n_particles, 80L)
   expect_identical(dim(upd$rt_draws)[3L], 80L)
 })
+
+test_that("cr_smc and cr_smc2 default to Negative Binomial and accept Poisson", {
+  skip_if_no_cr_lib()
+  set.seed(505)
+
+  gi <- c(0.3, 0.5, 0.2)
+  delay <- c(0.5, 0.3, 0.2)
+  hist0 <- c(25, 28, 30)
+  inf <- cr_recurrence_simple(gi, rt = rep(1.2, 16L), history = hist0)
+  mu <- cr_convolve(inf, delay)
+  obs <- stats::rnbinom(16L, mu = mu, size = 12)
+
+  fit_nb <- cr_smc(
+    observations = obs,
+    gi = gi,
+    delay = delay,
+    n_particles = 100L,
+    r0 = 1.2,
+    history = hist0,
+    nowcast_draws = 0L
+  )
+  expect_equal(fit_nb$model_spec$dispersion, 10.0)
+
+  fit_pois <- cr_smc(
+    observations = obs,
+    gi = gi,
+    delay = delay,
+    n_particles = 100L,
+    dispersion = 0.0,
+    r0 = 1.2,
+    history = hist0,
+    nowcast_draws = 0L
+  )
+  expect_equal(fit_pois$model_spec$dispersion, 0.0)
+
+  fit2_nb <- cr_smc2(
+    observations = obs,
+    gi = gi,
+    delay = delay,
+    n_particles = 40L,
+    max_particles = 40L,
+    n_param_particles = 12L,
+    n_rejuvenate = 1L,
+    r0 = 1.2,
+    history = hist0,
+    nowcast_draws = 0L
+  )
+  expect_true(all(fit2_nb$theta_draws["dispersion", ] >= 2.0))
+  expect_true(all(fit2_nb$theta_draws["dispersion", ] <= 50.0))
+  expect_gt(fit2_nb$model_spec$dispersion, 0.0)
+})
