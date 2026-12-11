@@ -24,6 +24,13 @@ Monte Carlo inference in R.
   [`ComposableRecurrences.jl`](https://composablerecurrences.epiaware.org).
 - The shared library is staged automatically during `R CMD INSTALL`, so
   no Julia installation or post-install step is needed.
+- Use
+  [`ComposableRecurrences.jl`](https://composablerecurrences.epiaware.org)
+  directly in Julia for full flexibility, including custom modifiers and
+  couplings, automatic differentiation, GPU and Reactant execution, and
+  `Turing.jl` or [`EpiAware`](https://epiaware.org) integration.
+- A companion Python package is available at
+  [`composablerecurrences-py`](https://seabbs-bot.github.io/composablerecurrences-py/).
 
 ## Installation
 
@@ -305,6 +312,14 @@ reporting horizons
   [`stats::convolve()`](https://rdrr.io/r/stats/convolve.html).
 - [`vignette("comparing-with-epinow2")`](https://seabbs-bot.github.io/composablerecurrences/articles/comparing-with-epinow2.md)
   compares `composablerecurrences` with `EpiNow2`.
+- See
+  [`ComposableRecurrences.jl`](https://composablerecurrences.epiaware.org)
+  for custom Julia modifiers and couplings, automatic differentiation,
+  GPU and Reactant backends, and `Turing.jl` or
+  [`EpiAware`](https://epiaware.org) integration.
+- See
+  [`composablerecurrences-py`](https://seabbs-bot.github.io/composablerecurrences-py/)
+  for the companion Python interface.
 
 ## Contributing
 

@@ -169,6 +169,15 @@ need online step-by-step updating via <code><a href="../reference/cr_update.html
 multi-location transmission, mechanistic compartments (susceptible
 depletion, vaccination, waning), or direct reporting-triangle modelling
 at C speed without a Stan toolchain.</li>
+<li>
+<strong>Use <a href="https://composablerecurrences.epiaware.org" class="external-link"><code>ComposableRecurrences.jl</code></a></strong>
+in Julia when you want full modelling flexibility beyond the R C ABI. It
+supports custom modifiers and couplings, automatic differentiation, GPU
+and Reactant execution, and Bayesian HMC or SMC inference through
+<code>Turing.jl</code> and <a href="https://epiaware.org" class="external-link"><code>EpiAware</code></a>.</li>
+<li>
+<strong>Use <a href="https://seabbs-bot.github.io/composablerecurrences-py/"><code>composablerecurrences-py</code></a></strong>
+when you want the same compiled C operators from Python.</li>
 <li>Both tools follow complementary designs inside the broader
 <code>EpiAware</code> and <code>epinowcast</code> ecosystems.</li>
 </ul>
@@ -373,7 +382,10 @@ Click to expand for plot code
 <code>EpiNow2</code> yields a smooth Gaussian process curve across the
 transition, whereas the state-space random walk in <code><a href="../reference/cr_smc.html">cr_smc()</a></code>
 / <code><a href="../reference/cr_smc2.html">cr_smc2()</a></code> tracks sharper step changes with wider particle
-uncertainty and fast incremental updates.</p>
+uncertainty and fast incremental updates. If you need custom Julia
+modifiers or couplings, automatic differentiation, GPU or Reactant
+execution, or <code>Turing.jl</code> HMC inference inside <a href="https://epiaware.org" class="external-link"><code>EpiAware</code></a>, use <a href="https://composablerecurrences.epiaware.org" class="external-link"><code>ComposableRecurrences.jl</code></a>
+directly. Python users can access the same compiled C operators via <a href="https://seabbs-bot.github.io/composablerecurrences-py/"><code>composablerecurrences-py</code></a>.</p>
 </div>
 </div>
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>

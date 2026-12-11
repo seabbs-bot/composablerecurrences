@@ -8,7 +8,14 @@ trimmed Julia via
 Because `libcomposablerecurrences` is staged during package
 installation,
 [`library(composablerecurrences)`](https://seabbs-bot.github.io/composablerecurrences/)
-works immediately without a separate Julia installation.
+works immediately without a separate Julia installation. This R package
+exposes the core C ABI operators and a lightweight C `SMC` and `SMC2`
+taster. For custom Julia modifiers and couplings, automatic
+differentiation, GPU or Reactant execution, and `Turing.jl` or
+[`EpiAware`](https://epiaware.org) integration, use
+[`ComposableRecurrences.jl`](https://composablerecurrences.epiaware.org)
+directly. A companion Python package is available at
+[`composablerecurrences-py`](https://seabbs-bot.github.io/composablerecurrences-py/).
 
 In this quick-start guide, we introduce the core ideas behind renewal
 and reporting-delay models. We simulate a right-truncated two-stratum
@@ -339,3 +346,11 @@ fit_day30$n_times
   [`vignette("benchmarks")`](https://seabbs-bot.github.io/composablerecurrences/articles/benchmarks.md)
   and against Stan/EpiNow2 workflows in
   [`vignette("comparing-with-epinow2")`](https://seabbs-bot.github.io/composablerecurrences/articles/comparing-with-epinow2.md).
+- Use
+  [`ComposableRecurrences.jl`](https://composablerecurrences.epiaware.org)
+  in Julia for full flexibility across custom modifiers, couplings,
+  automatic differentiation, GPU or Reactant execution, and `Turing.jl`
+  or [`EpiAware`](https://epiaware.org) models.
+- Use
+  [`composablerecurrences-py`](https://seabbs-bot.github.io/composablerecurrences-py/)
+  for the companion Python package.

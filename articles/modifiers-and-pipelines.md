@@ -3,7 +3,14 @@
 [`cr_recurrence()`](https://seabbs-bot.github.io/composablerecurrences/reference/cr_recurrence.md)
 composes ordered step modifiers at each time step without rewriting the
 underlying renewal loop. Each modifier transforms the step demand
-\\v\_{t,i}\\ and updates any internal compartment state it owns.
+\\v\_{t,i}\\ and updates any internal compartment state it owns. These
+built-in R modifiers cover common compartment, behavioural, and movement
+patterns through the prebuilt C shared library. If you need custom
+modifiers or couplings, automatic differentiation, GPU or Reactant
+execution, or `Turing.jl` and [`EpiAware`](https://epiaware.org)
+integration, use
+[`ComposableRecurrences.jl`](https://composablerecurrences.epiaware.org)
+directly in Julia.
 
 ``` r
 
@@ -219,3 +226,16 @@ plateau while preserving composable state tracking for
 [`cr_recurrence()`](https://seabbs-bot.github.io/composablerecurrences/reference/cr_recurrence.md)
 and
 [`cr_step_particles()`](https://seabbs-bot.github.io/composablerecurrences/reference/cr_step_particles.md).
+
+## Writing custom modifiers and couplings
+
+The R package exposes the fixed set of compiled operators exported by
+`libcomposablerecurrences`. In
+[`ComposableRecurrences.jl`](https://composablerecurrences.epiaware.org),
+modifiers and couplings are plain Julia structs that compose without C
+ABI boundaries. Use Julia directly when you need custom transmission or
+depletion laws, automatic differentiation across modifier parameters,
+GPU or Reactant array execution, or full Bayesian inference with
+`Turing.jl` and [`EpiAware`](https://epiaware.org). You can also access
+the same C operators from Python via
+[`composablerecurrences-py`](https://seabbs-bot.github.io/composablerecurrences-py/).

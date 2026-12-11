@@ -93,7 +93,13 @@ nowcasting, and sequential Monte Carlo (<code>SMC</code> and
 <code>SMC2</code>) backed by compiled C and trimmed Julia via <a href="https://composablerecurrences.epiaware.org" class="external-link"><code>ComposableRecurrences.jl</code></a>.
 Because <code>libcomposablerecurrences</code> is staged during package
 installation, <code><a href="https://seabbs-bot.github.io/composablerecurrences/">library(composablerecurrences)</a></code> works
-immediately without a separate Julia installation.</p>
+immediately without a separate Julia installation. This R package
+exposes the core C ABI operators and a lightweight C <code>SMC</code>
+and <code>SMC2</code> taster. For custom Julia modifiers and couplings,
+automatic differentiation, GPU or Reactant execution, and
+<code>Turing.jl</code> or <a href="https://epiaware.org" class="external-link"><code>EpiAware</code></a> integration, use
+<a href="https://composablerecurrences.epiaware.org" class="external-link"><code>ComposableRecurrences.jl</code></a>
+directly. A companion Python package is available at <a href="https://seabbs-bot.github.io/composablerecurrences-py/"><code>composablerecurrences-py</code></a>.</p>
 <p>In this quick-start guide, we introduce the core ideas behind renewal
 and reporting-delay models. We simulate a right-truncated two-stratum
 outbreak and fit both a naive partial-count filter and a triangle-aware
@@ -394,6 +400,12 @@ triangles in <code><a href="../articles/reporting-triangles.html">vignette("repo
 <li>Compare compiled speed against pure-R loops in
 <code><a href="../articles/benchmarks.html">vignette("benchmarks")</a></code> and against Stan/EpiNow2 workflows
 in <code><a href="../articles/comparing-with-epinow2.html">vignette("comparing-with-epinow2")</a></code>.</li>
+<li>Use <a href="https://composablerecurrences.epiaware.org" class="external-link"><code>ComposableRecurrences.jl</code></a>
+in Julia for full flexibility across custom modifiers, couplings,
+automatic differentiation, GPU or Reactant execution, and
+<code>Turing.jl</code> or <a href="https://epiaware.org" class="external-link"><code>EpiAware</code></a> models.</li>
+<li>Use <a href="https://seabbs-bot.github.io/composablerecurrences-py/"><code>composablerecurrences-py</code></a>
+for the companion Python package.</li>
 </ul>
 </div>
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>

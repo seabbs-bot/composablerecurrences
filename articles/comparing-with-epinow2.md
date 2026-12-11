@@ -36,6 +36,15 @@ library(ggplot2)
   coupled multi-location transmission, mechanistic compartments
   (susceptible depletion, vaccination, waning), or direct
   reporting-triangle modelling at C speed without a Stan toolchain.
+- **Use
+  [`ComposableRecurrences.jl`](https://composablerecurrences.epiaware.org)**
+  in Julia when you want full modelling flexibility beyond the R C ABI.
+  It supports custom modifiers and couplings, automatic differentiation,
+  GPU and Reactant execution, and Bayesian HMC or SMC inference through
+  `Turing.jl` and [`EpiAware`](https://epiaware.org).
+- **Use
+  [`composablerecurrences-py`](https://seabbs-bot.github.io/composablerecurrences-py/)**
+  when you want the same compiled C operators from Python.
 - Both tools follow complementary designs inside the broader `EpiAware`
   and `epinowcast` ecosystems.
 
@@ -225,4 +234,9 @@ across the transition, whereas the state-space random walk in
 /
 [`cr_smc2()`](https://seabbs-bot.github.io/composablerecurrences/reference/cr_smc2.md)
 tracks sharper step changes with wider particle uncertainty and fast
-incremental updates.
+incremental updates. If you need custom Julia modifiers or couplings,
+automatic differentiation, GPU or Reactant execution, or `Turing.jl` HMC
+inference inside [`EpiAware`](https://epiaware.org), use
+[`ComposableRecurrences.jl`](https://composablerecurrences.epiaware.org)
+directly. Python users can access the same compiled C operators via
+[`composablerecurrences-py`](https://seabbs-bot.github.io/composablerecurrences-py/).
