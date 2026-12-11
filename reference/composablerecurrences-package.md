@@ -9,6 +9,8 @@ sequential Monte Carlo (SMC and SMC2) real-time inference backed by the
 
 Useful links:
 
+- <https://seabbs-bot.github.io/composablerecurrences/>
+
 - <https://github.com/seabbs-bot/composablerecurrences>
 
 - Report bugs at

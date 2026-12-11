@@ -48,8 +48,10 @@ arrive rather than refitting earlier history.
   ([`cr_smc()`](https://seabbs-bot.github.io/composablerecurrences/reference/cr_smc.md))
   and SMC2
   ([`cr_smc2()`](https://seabbs-bot.github.io/composablerecurrences/reference/cr_smc2.md))
-  inference for multi-strata `R_t`, right-truncated reporting-triangle
-  nowcasting, and online step-by-step updates
+  inference for multi-strata `R_t`, adaptive inner-particle expansion
+  during PMMH rejuvenation (`max_particles`, `min_accept_rate`),
+  right-truncated reporting-triangle nowcasting, and online step-by-step
+  updates
   ([`cr_update()`](https://seabbs-bot.github.io/composablerecurrences/reference/cr_update.md)).
 - Added `src/Makevars` and `src/Makevars.win` install-time staging via
   `tools/configure.R` so

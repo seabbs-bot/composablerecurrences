@@ -17,6 +17,8 @@ cr_smc2(
   delay = 1,
   obs_type = c("auto", "cases", "triangle"),
   n_particles = 128L,
+  max_particles = 4L * n_particles,
+  min_accept_rate = 0.2,
   n_param_particles = 48L,
   n_rejuvenate = 2L,
   prior_lower = c(0, 0.01, 0.85, 0),
@@ -66,8 +68,20 @@ cr_smc2(
 
 - n_particles:
 
-  Integer number of inner state particles `P` per parameter particle
-  (`128L` by default).
+  Integer initial number of inner state particles `P` per parameter
+  particle (`128L` by default).
+
+- max_particles:
+
+  Integer upper bound on inner state particles when adaptively expanding
+  during PMMH rejuvenation (`4L * n_particles` by default). Set equal to
+  `n_particles` to keep the inner ensemble fixed.
+
+- min_accept_rate:
+
+  Numeric minimum PMMH rejuvenation acceptance rate in `[0, 1]` before
+  doubling the inner particle count up to `max_particles` following
+  Chopin, Jacob, and Papaspiliopoulos (2013) (`0.2` by default).
 
 - n_param_particles:
 
@@ -145,7 +159,9 @@ cr_smc2(
 
 An S3 object of class `c("cr_smc2_fit", "cr_smc_fit")` containing
 `theta_draws` (`4 x M` matrix with rownames), `log_evidence`,
-`outer_ess`, `accept_rate`, and smoothed latent state and nowcast draws.
+`outer_ess`, `accept_rate`, `initial_n_particles`, `n_expansions`, the
+expanded final `n_particles`, and smoothed latent state and nowcast
+draws.
 
 ## See also
 

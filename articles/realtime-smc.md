@@ -306,7 +306,11 @@ When the innovation scales or persistence \\\theta =
 [`cr_smc2()`](https://seabbs-bot.github.io/composablerecurrences/reference/cr_smc2.md)
 runs an outer particle filter over \\\theta\\ with particle marginal
 Metropolis-Hastings rejuvenation moves alongside the inner state
-particles:
+particles. Following Chopin, Jacob, and Papaspiliopoulos (2013), the
+filter monitors rejuvenation acceptance at each sweep. When acceptance
+falls below `min_accept_rate` (default `0.2`), the inner particle count
+doubles up to `max_particles` (default `4L * n_particles`) using an
+exchange reweighting step before extra rejuvenation sweeps.
 
 ``` r
 
@@ -318,6 +322,8 @@ fit2 <- cr_smc2(
   delay = delay,
   obs_type = "triangle",
   n_particles = 120L,
+  max_particles = 240L,
+  min_accept_rate = 0.2,
   n_param_particles = 24L,
   n_rejuvenate = 1L,
   prior_lower = p_lo,

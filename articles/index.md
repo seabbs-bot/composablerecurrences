@@ -2,8 +2,10 @@
 
 ### Getting started
 
-- [Getting started: three towns, step by
-  step](https://seabbs-bot.github.io/composablerecurrences/articles/composablerecurrences.md):
+- [Getting started with
+  composablerecurrences](https://seabbs-bot.github.io/composablerecurrences/articles/composablerecurrences.md):
+
+  A quick start guide to using the composablerecurrences R package
 
 ### Vignettes
 

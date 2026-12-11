@@ -1,16 +1,53 @@
-# Getting started: three towns, step by step
+# Getting started with composablerecurrences
 
-This guide builds the three-town outbreak model on the package home page
-one piece at a time:
+`composablerecurrences` provides fast discrete-time epidemiological
+recurrences, delay convolutions, reporting-triangle nowcasting, and
+sequential Monte Carlo (`SMC` and `SMC2`) backed by compiled C and
+trimmed Julia via
+[`ComposableRecurrences.jl`](https://composablerecurrences.epiaware.org).
+Because `libcomposablerecurrences` is staged during package
+installation,
+[`library(composablerecurrences)`](https://seabbs-bot.github.io/composablerecurrences/)
+works immediately without a separate Julia installation.
 
-1.  a renewal process in one town;
-2.  a reporting delay and weekly aggregation;
-3.  three towns coupled by gravity travel;
-4.  susceptible depletion, an intervention, and state resumption.
+In this quick-start guide, we introduce the core ideas behind renewal
+and reporting-delay models. We simulate a right-truncated two-stratum
+outbreak and fit both a naive partial-count filter and a triangle-aware
+[`cr_smc2()`](https://seabbs-bot.github.io/composablerecurrences/reference/cr_smc2.md)
+model. We then compare both fits against the known truth and advance the
+trajectory online with
+[`cr_update()`](https://seabbs-bot.github.io/composablerecurrences/reference/cr_update.md).
 
-All recurrence and convolution operators execute in compiled C and
-trimmed Julia code via `libcomposablerecurrences`, which is bundled
-during installation.
+## Key concepts in real-time outbreak modelling
+
+Real-time infectious disease surveillance combines two sequential
+processes:
+
+- transmission across a generation interval (`gi`), where today’s
+  infections depend on earlier infections weighted by the time-varying
+  reproduction number \\R_t\\;
+- delayed observation across a reporting delay (`delay`), where each
+  day’s infections appear in surveillance counts over several subsequent
+  reporting dates.
+
+When assessing an ongoing outbreak up to day \\T\\, recent onset cohorts
+have not yet completed reporting. This creates right truncation. Summing
+partially observed reports by onset date makes recent incidence appear
+artificially low unless the incomplete reporting triangle is modelled
+directly.
+
+For an introduction to delay distributions, right truncation, and
+generative nowcasting workflows, see the [Nowcasting and Forecasting
+Infectious Disease Dynamics](https://nfidd.github.io/nfidd/) course and
+the [`EpiAware` ecosystem](https://epiaware.org). For adaptive
+inner-particle scaling in
+[`cr_smc2()`](https://seabbs-bot.github.io/composablerecurrences/reference/cr_smc2.md),
+see Chopin, Jacob, and Papaspiliopoulos (2013).
+
+## Setup
+
+Load `composablerecurrences` alongside `dplyr`, `ggplot2`, and `tidyr`
+for plotting and reshaping outputs.
 
 ``` r
 
@@ -20,364 +57,285 @@ library(ggplot2)
 library(tidyr)
 ```
 
-## One town
+## Simulating outbreak data
 
-In a discrete-time renewal process, daily infections \\I_t\\ are a
-weighted sum of earlier infections scaled by the reproduction number
-\\R_t\\:
-
-\\ I_t = R_t \sum\_{l=1}^{L} g_l \\ I\_{t-l}, \\
-
-where \\g_l\\ is the generation-interval weight on lag \\l \ge 1\\.
-Infections before day 1 form the `history` vector.
-[`cr_growth()`](https://seabbs-bot.github.io/composablerecurrences/reference/cr_growth.md)
-solves the Euler-Lotka growth rate for an initial reproduction number
-and can generate an exponential seed history, or you can pass a fixed
-vector directly.
+We simulate `28` days of a two-stratum outbreak in which stratum `1`
+starts with \\R\_{1,1} = 1.55\\ before declining to `0.85`, while
+stratum `2` starts at \\R\_{2,1} = 1.25\\ and eases to `0.95`. Both
+strata exchange `8%` of transmission across an assortative mixing matrix
+([`cr_mixing_matrix()`](https://seabbs-bot.github.io/composablerecurrences/reference/cr_mixing_matrix.md)),
+and cases are observed over a `5`-day reporting delay (`0` to `4` days).
 
 ``` r
 
-gi <- c(0.05, 0.20, 0.30, 0.25, 0.12, 0.08)
-n_days <- 75L
-one_seed <- rep(10, length(gi))
+set.seed(2026)
 
-growth <- cr_growth(gi = gi, r0 = 1.8)
-one_town <- cr_recurrence_simple(
-  gi = gi,
-  rt = rep(1.8, n_days),
-  history = one_seed
-)
-```
-
-Click to expand for plot code
-
-``` r
-
-df_one <- data.frame(day = seq_len(n_days), infections = one_town)
-
-ggplot(df_one, aes(x = day, y = infections)) +
-  geom_line(colour = "#1b6ca8", linewidth = 0.9) +
-  labs(
-    title = sprintf(
-      "Exponential growth rate: %.1f%% per day",
-      100 * growth$rate
-    ),
-    x = "Day",
-    y = "Infections"
-  ) +
-  theme_minimal(base_size = 11) +
-  theme(panel.grid.minor = element_blank())
-```
-
-![Exponential growth of daily infections in a single
-town.](composablerecurrences_files/figure-html/one-town-1.png)
-
-Infections grow exponentially at roughly 18% per day.
-
-## A reporting delay and weekly totals
-
-Observed reports \\C_t\\ represent a fraction \\\rho\\ of infections
-delayed across \\L_w\\ lags starting at lag 0:
-
-\\ C_t = \rho \sum\_{l=0}^{L_w - 1} w_l \\ I\_{t-l}. \\
-
-Passing the same `history` to
-[`cr_convolve()`](https://seabbs-bot.github.io/composablerecurrences/reference/cr_convolve.md)
-includes pre-day-1 infections in the early reports.
-[`cr_window_sums()`](https://seabbs-bot.github.io/composablerecurrences/reference/cr_window_sums.md)
-aggregates daily reports into consecutive reporting windows such as
-weeks.
-
-``` r
-
-delay <- c(0.00, 0.10, 0.25, 0.30, 0.20, 0.10, 0.05)
-one_reports <- cr_convolve(
-  one_town,
-  kernel = delay,
-  gain = 0.4,
-  history = one_seed
-)
-
-week_ends <- seq(7L, 70L, by = 7L)
-weekly <- cr_window_sums(one_reports, ends = week_ends)
-```
-
-Click to expand for plot code
-
-``` r
-
-df_daily <- data.frame(
-  day = seq_len(n_days),
-  Infections = one_town,
-  Reports = one_reports
-) |>
-  pivot_longer(
-    c("Infections", "Reports"),
-    names_to = "series",
-    values_to = "count"
-  )
-
-p_daily <- ggplot(
-  df_daily,
-  aes(x = day, y = count, colour = series, linetype = series)
-) +
-  geom_line(linewidth = 0.9) +
-  scale_colour_manual(
-    values = c("Infections" = "#1b6ca8", "Reports" = "#d95f02"),
-    name = NULL
-  ) +
-  scale_linetype_manual(
-    values = c("Infections" = "solid", "Reports" = "dashed"),
-    name = NULL
-  ) +
-  labs(title = "Daily counts", x = "Day", y = "Count") +
-  theme_minimal(base_size = 10) +
-  theme(legend.position = "bottom", panel.grid.minor = element_blank())
-
-df_weekly <- data.frame(week = seq_along(weekly), count = weekly)
-p_week <- ggplot(df_weekly, aes(x = factor(week), y = count)) +
-  geom_col(fill = "#2a9d8f") +
-  labs(title = "Weekly window totals", x = "Week", y = "Reported cases") +
-  theme_minimal(base_size = 10) +
-  theme(panel.grid.minor = element_blank())
-
-grid::grid.newpage()
-grid::pushViewport(grid::viewport(layout = grid::grid.layout(1, 2)))
-print(p_daily, vp = grid::viewport(layout.pos.row = 1, layout.pos.col = 1))
-print(p_week, vp = grid::viewport(layout.pos.row = 1, layout.pos.col = 2))
-```
-
-![Daily infections versus delayed reports and weekly total reports in
-one town.](composablerecurrences_files/figure-html/one-delay-1.png)
-
-## Three towns with spatial coupling
-
-Across \\S = 3\\ strata, a row-normalised coupling matrix \\K\\ mixes
-infectious pressure across towns before multiplying by \\R\_{t,i}\\:
-
-\\ I\_{t,i} = R\_{t,i} \sum\_{j=1}^{3} K\_{ij} \sum\_{l=1}^{L} g_l \\
-I\_{t-l,j}, \qquad K\_{ij} = 0.998 \\ \delta\_{ij} + 0.002 \\
-\frac{G\_{ij}}{\sum\_{m} G\_{im}}, \\
-
-with gravity weights \\G\_{ij} = N_j / d\_{ij}^2\\ for \\i \neq j\\ and
-\\G\_{ii} = 0\\. For uniform off-diagonal or population-weighted mixing
-without distances,
-[`cr_mixing_matrix()`](https://seabbs-bot.github.io/composablerecurrences/reference/cr_mixing_matrix.md)
-constructs \\K\\ in one call.
-
-Click to expand for gravity coupling setup
-
-``` r
-
-pop <- c(60000, 25000, 10000)
-dist <- matrix(c(0, 20, 45, 20, 0, 30, 45, 30, 0), nrow = 3)
-grav <- ifelse(row(dist) == col(dist), 0, rep(pop, each = 3) / dist^2)
-K <- 0.998 * diag(3) + 0.002 * grav / rowSums(grav)
-seed <- rbind(one_seed, rep(0, 6), rep(0, 6))
-```
-
-``` r
-
-coupled <- cr_recurrence_simple(
-  gi = gi,
-  rt = matrix(1.8, nrow = 3, ncol = n_days),
-  history = seed,
-  coupling = K
-)
-```
-
-Click to expand for plot code
-
-``` r
-
-towns <- c("Town A", "Town B", "Town C")
-df_coupled <- expand.grid(town = towns, day = seq_len(n_days)) |>
-  mutate(infections = as.vector(coupled))
-
-ggplot(df_coupled, aes(x = day, y = infections, colour = town)) +
-  geom_line(linewidth = 0.9) +
-  scale_y_log10() +
-  scale_colour_manual(
-    values = c(
-      "Town A" = "#1b6ca8",
-      "Town B" = "#d95f02",
-      "Town C" = "#2a9d8f"
-    ),
-    name = NULL
-  ) +
-  labs(x = "Day", y = "Infections (log scale)") +
-  theme_minimal(base_size = 11) +
-  theme(legend.position = "top", panel.grid.minor = element_blank())
-```
-
-![Log-scale daily infections across three coupled towns seeded only in
-Town A.](composablerecurrences_files/figure-html/coupled-1.png)
-
-Towns B and C are seeded by travel from Town A and then grow at the same
-rate.
-
-## Susceptible depletion and an intervention
-
-In a finite population \\N_i\\, hazard depletion draws infections from
-the remaining susceptible pool \\S\_{t-1,i}\\:
-
-\\ I\_{t,i} = S\_{t-1,i} \big(1 - e^{-v\_{t,i} / N_i}\big), \qquad
-S\_{t,i} = S\_{t-1,i} \\ e^{-v\_{t,i} / N_i}, \\
-
-where \\v\_{t,i}\\ is pre-depletion demand. We combine per-town
-depletion with a linear drop in \\R\_{t,i}\\ from 1.8 to 0.8 between
-days 50 and 56:
-
-``` r
+gi <- c(0.15, 0.45, 0.25, 0.15)
+delay <- c(0.10, 0.30, 0.30, 0.20, 0.10)
+n_days <- 28L
+mix <- cr_mixing_matrix(2L, mixing = "assortative", epsilon = 0.08)
 
 days <- seq_len(n_days)
-rt <- matrix(
-  1.8 - pmin(pmax((days - 50) / 6, 0), 1),
-  nrow = 3, ncol = n_days, byrow = TRUE
-)
-
-sim <- cr_recurrence_depletion(
-  gi = gi,
-  rt = rt,
-  population = pop,
-  history = seed,
-  coupling = K
+rt_true <- rbind(
+  1.55 - 0.70 * pmin(pmax((days - 12) / 7, 0), 1),
+  1.25 - 0.30 * pmin(pmax((days - 15) / 6, 0), 1)
 )
 ```
+
+Click to expand for simulation details
+
+First,
+[`cr_growth()`](https://seabbs-bot.github.io/composablerecurrences/reference/cr_growth.md)
+generates an initial seed history matching the coupled initial
+reproduction numbers. Then
+[`cr_recurrence_simple()`](https://seabbs-bot.github.io/composablerecurrences/reference/cr_recurrence_simple.md)
+projects latent daily infections,
+[`cr_contributions()`](https://seabbs-bot.github.io/composablerecurrences/reference/cr_contributions.md)
+computes expected counts across `(stratum, lag, onset)`, and
+[`cr_table_contributions()`](https://seabbs-bot.github.io/composablerecurrences/reference/cr_table_contributions.md)
+applies right-truncation as of day `28`.
+
+``` r
+
+seed_hist <- cr_growth(
+  gi = gi,
+  r0 = rt_true[, 1],
+  coupling = mix,
+  initial_infections = 45,
+  n_history = length(gi)
+)$history
+
+inf_true <- cr_recurrence_simple(
+  gi = gi,
+  rt = rt_true,
+  history = seed_hist,
+  coupling = mix
+)
+
+full_exp <- cr_contributions(
+  inf_true,
+  delay,
+  stop = n_days + length(delay) - 1L,
+  indexing = "primary"
+)
+full_tri <- array(
+  stats::rpois(length(full_exp), as.double(full_exp)),
+  dim = dim(full_exp)
+)
+tri_day28 <- cr_table_contributions(full_tri, stop = n_days)
+
+partial_cases <- apply(tri_day28, c(1L, 3L), sum, na.rm = TRUE)
+eventual_cases <- apply(full_tri[, , days, drop = FALSE], c(1L, 3L), sum)
+```
+
+We can now inspect the partially observed case counts alongside the
+eventual totals across both strata, showing how right truncation
+suppresses the most recent `4` days of onset counts.
 
 Click to expand for plot code
 
 ``` r
 
-susceptible_share <- 1 - t(apply(sim$values, 1, cumsum)) / pop
-df_full <- expand.grid(town = towns, day = days) |>
-  mutate(
-    Infections = as.vector(sim$values),
-    `Susceptible share` = as.vector(susceptible_share)
-  ) |>
-  pivot_longer(
-    c("Infections", "Susceptible share"),
-    names_to = "metric",
-    values_to = "value"
-  )
+df_cases <- tibble(
+  day = rep(days, each = 2L),
+  stratum = rep(c("Stratum 1", "Stratum 2"), times = n_days),
+  partial = as.double(partial_cases),
+  eventual = as.double(eventual_cases)
+)
 
-ggplot(df_full, aes(x = day, y = value, colour = town)) +
-  geom_line(linewidth = 0.9) +
-  geom_vline(xintercept = c(50, 56), linetype = "dotted", colour = "grey55") +
-  facet_wrap(~metric, scales = "free_y") +
-  scale_colour_manual(
-    values = c(
-      "Town A" = "#1b6ca8",
-      "Town B" = "#d95f02",
-      "Town C" = "#2a9d8f"
-    ),
-    name = NULL
+ggplot(df_cases, aes(x = day)) +
+  geom_col(aes(y = partial, fill = "Observed by day 28"), alpha = 0.75) +
+  geom_line(
+    aes(y = eventual, colour = "Eventual total", group = stratum),
+    linewidth = 0.8, linetype = "dashed"
   ) +
-  labs(x = "Day", y = NULL) +
+  facet_wrap(~stratum, scales = "free_y") +
+  scale_fill_manual(values = c("Observed by day 28" = "#b8c4d4"), name = NULL) +
+  scale_colour_manual(values = c("Eventual total" = "grey15"), name = NULL) +
+  labs(
+    title = "Right truncation hides recent onset cases at day 28",
+    x = "Infection day",
+    y = "Cases"
+  ) +
   theme_minimal(base_size = 11) +
   theme(legend.position = "top", panel.grid.minor = element_blank())
 ```
 
-![Infections and remaining susceptible share across three towns under
-depletion and an
-intervention.](composablerecurrences_files/figure-html/full-model-1.png)
+![Simulated partial vs eventual case counts and right-truncated
+reporting
+counts.](composablerecurrences_files/figure-html/plot-data-1.png)
 
-Town A peaks around day 36 from susceptible depletion before the
-intervention begins. Towns B and C peak at day 50 when the intervention
-reduces \\R\_{t,i}\\.
+## Fitting models
 
-## Pausing and resuming state
+We compare a naive filter run on the raw partial sums against an `SMC2`
+fit on the reporting triangle that accounts for right truncation and
+learns the innovation scales.
 
-[`cr_recurrence()`](https://seabbs-bot.github.io/composablerecurrences/reference/cr_recurrence.md)
-exposes the general modifier pipeline and can return a flat terminal
-`state` vector (`return_state = TRUE`). Passing that `state` to a later
-call continues the trajectory without replaying earlier history, which
-is how sequential filtering and scenario branching advance step by step.
+### Fit a naive model on partial case counts
+
+A naive application passes the incomplete `partial_cases` matrix to
+[`cr_smc()`](https://seabbs-bot.github.io/composablerecurrences/reference/cr_smc.md)
+as if reporting were complete on day `28`.
 
 ``` r
 
-mod <- cr_mod_depletion(population = pop, form = "hazard")
-part1 <- cr_recurrence(
-  kernel = gi,
-  gain = rt[, 1:40],
-  history = seed,
-  coupling = K,
-  modifiers = list(mod),
-  return_state = TRUE
+fit_naive <- cr_smc(
+  observations = partial_cases,
+  gi = gi,
+  delay = delay,
+  obs_type = "cases",
+  n_particles = 120L,
+  sigma_global = 0.04,
+  sigma_local = 0.08,
+  phi = 0.96,
+  mixing = mix,
+  r0 = c(1.45, 1.25),
+  history = seed_hist,
+  nowcast_draws = 0L
 )
-part2 <- cr_recurrence(
-  kernel = gi,
-  gain = rt,
-  state = part1$state,
-  coupling = K,
-  modifiers = list(mod),
-  start = 41L,
-  n_times = 35L
-)
-
-stopifnot(max(abs(cbind(part1$values, part2$values) - sim$values)) < 1e-10)
 ```
+
+### Fit a model accounting for right truncation
+
+When passing `tri_day28` with `obs_type = "triangle"`,
+[`cr_smc2()`](https://seabbs-bot.github.io/composablerecurrences/reference/cr_smc2.md)
+evaluates the Poisson/negative-binomial likelihood strictly over
+reported cells `s + l <= T`. At the same time it estimates \\\theta =
+(\sigma\_{\text{global}}, \sigma\_{\text{local}}, \phi,
+\text{dispersion})\\, adapts the inner particle count up to
+`max_particles` when rejuvenation acceptance drops below
+`min_accept_rate`, and draws completed nowcasts.
+
+``` r
+
+fit_tri <- cr_smc2(
+  observations = tri_day28,
+  gi = gi,
+  delay = delay,
+  obs_type = "triangle",
+  n_particles = 120L,
+  max_particles = 240L,
+  min_accept_rate = 0.2,
+  n_param_particles = 24L,
+  n_rejuvenate = 2L,
+  prior_lower = c(0.01, 0.01, 0.90, 0.0),
+  prior_upper = c(0.08, 0.16, 1.00, 0.0),
+  mixing = mix,
+  r0 = c(1.45, 1.25),
+  history = seed_hist,
+  nowcast_draws = 80L
+)
+summary(fit_tri)$theta
+#>      parameter       mean          sd         q5        q50        q95
+#> 1 sigma_global 0.06064706 0.009184525 0.04981200 0.06200966 0.06925868
+#> 2  sigma_local 0.08790124 0.019631401 0.04944866 0.09287980 0.11093331
+#> 3          phi 0.97348290 0.007341169 0.96457761 0.97543903 0.97933794
+#> 4   dispersion 0.00000000 0.000000000 0.00000000 0.00000000 0.00000000
+```
+
+## Compare the two models against truth
+
+Comparing posterior \\R_t\\ trajectories against the true curve shows
+why modelling right truncation matters near the assessment boundary. The
+naive filter interprets missing late reports as a sharp drop in
+transmission, whereas
+[`cr_smc2()`](https://seabbs-bot.github.io/composablerecurrences/reference/cr_smc2.md)
+preserves calibrated uncertainty and follows the true plateau.
 
 Click to expand for plot code
 
 ``` r
 
-df_resume <- bind_rows(
-  data.frame(
-    day = days,
-    infections = sim$values[1, ],
-    segment = "Continuous"
-  ),
-  data.frame(
-    day = 1:40,
-    infections = part1$values[1, ],
-    segment = "Part 1 (days 1-40)"
-  ),
-  data.frame(
-    day = 41:75,
-    infections = part2$values[1, ],
-    segment = "Part 2 (days 41-75)"
-  )
-)
+rt_naive <- as.data.frame(
+  fit_naive, variable = "rt", probs = c(0.05, 0.5, 0.95)
+) |>
+  mutate(model = "Naive (partial cases)")
+rt_tri <- as.data.frame(
+  fit_tri, variable = "rt", probs = c(0.05, 0.5, 0.95)
+) |>
+  mutate(model = "Triangle-aware SMC2")
 
-ggplot(
-  df_resume,
-  aes(x = day, y = infections, colour = segment, linetype = segment)
-) +
-  geom_line(aes(linewidth = segment)) +
-  geom_vline(xintercept = 40, linetype = "dotted", colour = "grey55") +
+df_rt <- bind_rows(rt_naive, rt_tri) |>
+  mutate(
+    stratum_lbl = paste("Stratum", stratum),
+    true_rt = rt_true[cbind(stratum, time)]
+  )
+
+ggplot(df_rt, aes(x = time)) +
+  geom_ribbon(aes(ymin = q5, ymax = q95, fill = model), alpha = 0.20) +
+  geom_line(aes(y = q50, colour = model), linewidth = 0.9) +
+  geom_line(
+    aes(y = true_rt, linetype = "True R_t"),
+    colour = "grey15", linewidth = 0.8
+  ) +
+  geom_hline(yintercept = 1.0, linetype = "dotted", colour = "grey60") +
+  facet_wrap(~stratum_lbl, scales = "free_y") +
   scale_colour_manual(
     values = c(
-      "Continuous" = "grey75",
-      "Part 1 (days 1-40)" = "#1b6ca8",
-      "Part 2 (days 41-75)" = "#d95f02"
+      "Naive (partial cases)" = "#d95f02",
+      "Triangle-aware SMC2" = "#1b6ca8"
     ),
     name = NULL
   ) +
-  scale_linetype_manual(
+  scale_fill_manual(
     values = c(
-      "Continuous" = "solid",
-      "Part 1 (days 1-40)" = "solid",
-      "Part 2 (days 41-75)" = "dashed"
-    ),
-    name = NULL
-  ) +
-  scale_linewidth_manual(
-    values = c(
-      "Continuous" = 2.0,
-      "Part 1 (days 1-40)" = 0.9,
-      "Part 2 (days 41-75)" = 0.9
+      "Naive (partial cases)" = "#d95f02",
+      "Triangle-aware SMC2" = "#1b6ca8"
     ),
     guide = "none"
   ) +
+  scale_linetype_manual(values = c("True R_t" = "dashed"), name = NULL) +
   labs(
-    title = "Pausing and resuming at day 40",
+    title = "Naive partial counts underestimate recent R_t",
     x = "Day",
-    y = "Town A infections"
+    y = expression(R[t])
   ) +
   theme_minimal(base_size = 11) +
   theme(legend.position = "top", panel.grid.minor = element_blank())
 ```
 
-![Paused and resumed Town A daily infections overlaid on the continuous
-simulation.](composablerecurrences_files/figure-html/state-resume-1.png)
+![Comparison of naive partial-case SMC and triangle-aware SMC2 against
+true R_t and eventual
+counts.](composablerecurrences_files/figure-html/plot-compare-1.png)
+
+When daily case totals are tracked sequentially on completed counts
+(`obs_type = "cases"`),
+[`cr_update()`](https://seabbs-bot.github.io/composablerecurrences/reference/cr_update.md)
+extends the saved terminal particle state (`final_state`,
+`final_log_rt`, and `final_delay_tail`) in \\O(1)\\ per step without
+refitting earlier days.
+
+``` r
+
+new_inf <- cr_recurrence_simple(
+  gi = gi,
+  rt = matrix(c(0.85, 0.85, 0.95, 0.95), nrow = 2L, ncol = 2L),
+  history = inf_true,
+  coupling = mix
+)
+new_obs <- matrix(
+  stats::rpois(4L, cr_convolve(cbind(inf_true, new_inf), delay)[, 29:30]),
+  nrow = 2L
+)
+
+fit_day30 <- cr_update(fit_naive, new_obs)
+fit_day30$n_times
+#> [1] 30
+```
+
+## Learning more
+
+- Compose susceptible depletion, waning immunity flows, and behavioural
+  feedback in
+  [`vignette("modifiers-and-pipelines")`](https://seabbs-bot.github.io/composablerecurrences/articles/modifiers-and-pipelines.md).
+- Work directly with delay matrices, adjoints, and right-truncated
+  triangles in
+  [`vignette("reporting-triangles")`](https://seabbs-bot.github.io/composablerecurrences/articles/reporting-triangles.md).
+- Run adaptive online updating and inspect animated
+  [`cr_smc2()`](https://seabbs-bot.github.io/composablerecurrences/reference/cr_smc2.md)
+  nowcasts in
+  [`vignette("realtime-smc")`](https://seabbs-bot.github.io/composablerecurrences/articles/realtime-smc.md).
+- Compare compiled speed against pure-R loops in
+  [`vignette("benchmarks")`](https://seabbs-bot.github.io/composablerecurrences/articles/benchmarks.md)
+  and against Stan/EpiNow2 workflows in
+  [`vignette("comparing-with-epinow2")`](https://seabbs-bot.github.io/composablerecurrences/articles/comparing-with-epinow2.md).
