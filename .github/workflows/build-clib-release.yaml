@@ -104,6 +104,7 @@ jobs:
           path: ${{ runner.temp }}/libcomposablerecurrences-${{ matrix.target }}.${{ matrix.archive_ext }}
 
   publish:
+    if: github.event_name == 'workflow_dispatch'
     needs: build
     runs-on: ubuntu-latest
     env:
