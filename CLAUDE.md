@@ -16,10 +16,10 @@ Use `task` (via `Taskfile.yml`):
 
 - `src/Makevars` and `src/Makevars.win` invoke `tools/configure.R` to stage the prebuilt `libcomposablerecurrences` bundle into `R_PACKAGE_DIR/crlib/` during `R CMD INSTALL`.
   Users can run `library(composablerecurrences)` immediately with no post-install step or Julia installation.
-- `src/composablerecurrences.h` defines the C99 ABI (`CR_ABI_VERSION = 1`).
-- `src/cr_loader.c` provides a process-lifetime dynamic loader (`dlopen` on Unix, `LoadLibraryExW` on Windows) resolving all 11 `cr_*` entrypoints on R's main thread.
+- `src/composablerecurrences.h` defines the C99 ABI (`CR_ABI_VERSION = 2`).
+- `src/cr_loader.c` provides a process-lifetime dynamic loader (`dlopen` on Unix, `LoadLibraryExW` on Windows) resolving all 14 `cr_*` entrypoints on R's main thread.
 - `src/cr_wrappers.c` handles `.Call` marshalling for recurrences, modifiers, batched particles, convolutions, right-truncated reporting triangles, window sums, and Euler-Lotka growth.
-- `src/cr_smc.c` implements C-level bootstrap SMC and SMC2 with multi-strata mixing, global and local `log R_t` innovations, optional susceptible depletion, diagonal right-truncated reporting-triangle likelihoods, systematic resampling, PMMH rejuvenation, and posterior predictive nowcasts.
+- `src/cr_smc.c` forwards `cr_compose_delays()`, `cr_smc_run()`, and `cr_smc2_run()` into the trimmed-Julia ABI v2 shared library with deterministic R RNG seeding.
 
 ## Standards
 

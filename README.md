@@ -1,18 +1,18 @@
 
 <!-- README.md is generated from README.Rmd. Please edit that file -->
 
-# composablerecurrences <a href="https://seabbs-bot.github.io/composablerecurrences/"><img src="man/figures/logo.png" align="right" height="139" alt="composablerecurrences website" /></a>
+# composablerecurrences <a href="https://seabbs.github.io/composablerecurrences/"><img src="man/figures/logo.png" align="right" height="139" alt="composablerecurrences website" /></a>
 
 <!-- badges: start -->
 
 [![Lifecycle: experimental](https://img.shields.io/badge/lifecycle-experimental-orange.svg)](https://lifecycle.r-lib.org/articles/stages.html#experimental)
-[![R-CMD-check](https://github.com/seabbs-bot/composablerecurrences/actions/workflows/R-CMD-check.yaml/badge.svg?branch=main)](https://github.com/seabbs-bot/composablerecurrences/actions/workflows/R-CMD-check.yaml)
-[![Codecov test coverage](https://codecov.io/gh/seabbs-bot/composablerecurrences/branch/main/graph/badge.svg)](https://app.codecov.io/gh/seabbs-bot/composablerecurrences)
-[![pkgdown](https://github.com/seabbs-bot/composablerecurrences/actions/workflows/pkgdown.yaml/badge.svg?branch=main)](https://seabbs-bot.github.io/composablerecurrences/)
+[![R-CMD-check](https://github.com/seabbs/composablerecurrences/actions/workflows/R-CMD-check.yaml/badge.svg?branch=main)](https://github.com/seabbs/composablerecurrences/actions/workflows/R-CMD-check.yaml)
+[![Codecov test coverage](https://codecov.io/gh/seabbs/composablerecurrences/branch/main/graph/badge.svg)](https://app.codecov.io/gh/seabbs/composablerecurrences)
+[![pkgdown](https://github.com/seabbs/composablerecurrences/actions/workflows/pkgdown.yaml/badge.svg?branch=main)](https://seabbs.github.io/composablerecurrences/)
 <br />
-[![Universe](https://seabbs-bot.r-universe.dev/badges/composablerecurrences)](https://seabbs-bot.r-universe.dev/composablerecurrences)
-[![MIT license](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/seabbs-bot/composablerecurrences/blob/main/LICENSE.md)
-[![GitHub contributors](https://img.shields.io/github/contributors/seabbs-bot/composablerecurrences)](https://github.com/seabbs-bot/composablerecurrences/graphs/contributors)
+[![Universe](https://seabbs.r-universe.dev/badges/composablerecurrences)](https://seabbs.r-universe.dev/composablerecurrences)
+[![MIT license](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/seabbs/composablerecurrences/blob/main/LICENSE.md)
+[![GitHub contributors](https://img.shields.io/github/contributors/seabbs/composablerecurrences)](https://github.com/seabbs/composablerecurrences/graphs/contributors)
 <!-- badges: end -->
 
 Composable recurrences, reporting triangles, and real-time sequential Monte Carlo inference in R.
@@ -21,11 +21,11 @@ Composable recurrences, reporting triangles, and real-time sequential Monte Carl
 
 - Many infectious disease models combine discrete-time recurrences, where each step depends on earlier values, with convolutions, where a delay spreads one series into another.
 - Instead of writing custom loops for each variant, `composablerecurrences` provides composable operators for multi-strata mixing, susceptible depletion, vaccination and waning flows, and cohort or report-time delays.
-- It computes right-truncated reporting triangles and runs C-level sequential Monte Carlo (`cr_smc()` and `cr_smc2()`) for joint multi-location $R_t$ estimation, online updating, and real-time nowcasting.
+- It computes right-truncated reporting triangles and runs trimmed-Julia sequential Monte Carlo (`cr_smc()` and `cr_smc2()`) for joint multi-location $R_t$ estimation, delay chains, day-of-week effects, online updating, and real-time nowcasting.
 - All operators call the prebuilt `libcomposablerecurrences` shared library compiled from [`ComposableRecurrences.jl`](https://composablerecurrences.epiaware.org).
 - The shared library is staged automatically during `R CMD INSTALL`, so no Julia installation or post-install step is needed.
 - Use [`ComposableRecurrences.jl`](https://composablerecurrences.epiaware.org) directly in Julia for full flexibility, including custom modifiers and couplings, automatic differentiation, GPU and Reactant execution, and `Turing.jl` or [`EpiAware`](https://epiaware.org) integration.
-- A companion Python package is available at [`composablerecurrences-py`](https://seabbs-bot.github.io/composablerecurrences-py/).
+- A companion Python package is available at [`composablerecurrences-py`](https://seabbs.github.io/composablerecurrences-py/).
 
 ## Installation
 
@@ -33,7 +33,7 @@ Install the development version from GitHub:
 
 ``` r
 # install.packages("remotes")
-remotes::install_github("seabbs-bot/composablerecurrences")
+remotes::install_github("seabbs/composablerecurrences")
 ```
 
 Once published on R-universe, binary builds install directly with `install.packages()`:
@@ -42,7 +42,7 @@ Once published on R-universe, binary builds install directly with `install.packa
 install.packages(
   "composablerecurrences",
   repos = c(
-    "https://seabbs-bot.r-universe.dev",
+    "https://seabbs.r-universe.dev",
     "https://cloud.r-project.org"
   )
 )
@@ -275,8 +275,8 @@ print(p_nc, vp = grid::viewport(layout.pos.row = 1, layout.pos.col = 2))
 
 ## Real-time nowcasting and SMC2 taster
 
-The package includes a lightweight C-level sequential Monte Carlo taster (`cr_smc()`, `cr_smc2()`, and `cr_update()`) built directly on its recurrence and reporting-triangle operators.
-It uses Negative Binomial observations by default (`dispersion = 0` selects Poisson) and updates both latent $R_t$ and right-truncated case nowcasts as new reporting horizons arrive:
+The package includes a trimmed-Julia Negative Binomial sequential Monte Carlo engine (`cr_smc()`, `cr_smc2()`, and `cr_update()`) built directly on its recurrence and reporting-triangle operators.
+It supports delay chains, AR($p$) latent $R_t$, day-of-week effects, covariance-adapted PMMH proposals, and real-time nowcasting as new reporting horizons arrive:
 
 ![Real-time Negative Binomial SMC2 nowcasts and Rt estimates across reporting horizons](man/figures/realtime-smc2.gif)
 
@@ -289,8 +289,8 @@ It uses Negative Binomial observations by default (`dispersion = 0` selects Pois
 - `vignette("benchmarks")` benchmarks `composablerecurrences` operators against pure R and `stats::convolve()`.
 - `vignette("comparing-with-epinow2")` compares `composablerecurrences` with `EpiNow2`.
 - See [`ComposableRecurrences.jl`](https://composablerecurrences.epiaware.org) for custom Julia modifiers and couplings, automatic differentiation, GPU and Reactant backends, and `Turing.jl` or [`EpiAware`](https://epiaware.org) integration.
-- See [`composablerecurrences-py`](https://seabbs-bot.github.io/composablerecurrences-py/) for the companion Python interface.
+- See [`composablerecurrences-py`](https://seabbs.github.io/composablerecurrences-py/) for the companion Python interface.
 
 ## Contributing
 
-Contributions and issue reports are welcome via [GitHub Issues](https://github.com/seabbs-bot/composablerecurrences/issues) following the [epinowcast contributing guide](https://github.com/epinowcast/.github/blob/main/CONTRIBUTING.md) and [code of conduct](https://github.com/epinowcast/.github/blob/main/CODE_OF_CONDUCT.md).
+Contributions and issue reports are welcome via [GitHub Issues](https://github.com/seabbs/composablerecurrences/issues) following the [epinowcast contributing guide](https://github.com/epinowcast/.github/blob/main/CONTRIBUTING.md) and [code of conduct](https://github.com/epinowcast/.github/blob/main/CODE_OF_CONDUCT.md).

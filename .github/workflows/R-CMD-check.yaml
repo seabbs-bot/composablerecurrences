@@ -61,7 +61,7 @@ jobs:
           utils::install.packages(".", lib = pkg_lib, repos = NULL, type = "source")
           .libPaths(c(pkg_lib, .libPaths()))
           stopifnot(composablerecurrences::cr_has_lib())
-          stopifnot(identical(composablerecurrences::cr_abi_version(), 1L))
+          stopifnot(identical(composablerecurrences::cr_abi_version(), 2L))
 
       - uses: r-lib/actions/check-r-package@v2
         with:

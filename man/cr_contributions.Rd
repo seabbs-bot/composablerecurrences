@@ -54,6 +54,7 @@ cr_contributions(x, w, stop = 5L, indexing = "primary")
 }
 \seealso{
 Other convolution:
+\code{\link[=cr_compose_delays]{cr_compose_delays()}},
 \code{\link[=cr_convolve]{cr_convolve()}},
 \code{\link[=cr_kernel]{cr_kernel()}},
 \code{\link[=cr_table_contributions]{cr_table_contributions()}}

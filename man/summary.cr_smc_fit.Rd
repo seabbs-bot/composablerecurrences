@@ -15,7 +15,7 @@
 }
 \value{
 A named list with \code{log_lik}, \code{min_ess}, \code{theta} (\code{data.frame} for
-\code{cr_smc2_fit} fits or \code{NULL}), \code{rt_tail}, and \code{infections_tail}.
+\code{cr_smc2_fit} fits or \code{NULL}), \code{dow} (\code{data.frame} when \code{week_effect = TRUE}, otherwise \code{NULL}), \code{rt_tail}, and \code{infections_tail}.
 }
 \description{
 Summarise posterior hyperparameters and terminal trajectories
@@ -23,6 +23,7 @@ Summarise posterior hyperparameters and terminal trajectories
 \seealso{
 Other smc:
 \code{\link[=as.data.frame.cr_smc_fit]{as.data.frame.cr_smc_fit()}},
+\code{\link[=cr_compose_delays]{cr_compose_delays()}},
 \code{\link[=cr_mixing_matrix]{cr_mixing_matrix()}},
 \code{\link[=cr_smc]{cr_smc()}},
 \code{\link[=cr_smc2]{cr_smc2()}},

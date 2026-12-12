@@ -1,7 +1,9 @@
 ABI
+AR
 Chopin
 CMD
 Codecov
+Cohn
 Composable
 ComposableRecurrences
 EpiAware
@@ -21,12 +23,14 @@ Monte
 NFIDD
 ORCID
 PMF
+PMFs
 PMMH
 Papaspiliopoulos
 Poisson
 SDs
 SMC
 SMC2
+Schur
 ascertainment
 assortative
 autoregressive
@@ -63,6 +67,7 @@ reweighting
 rownames
 sim
 smc
+softmax
 speedup
 speedups
 stratum

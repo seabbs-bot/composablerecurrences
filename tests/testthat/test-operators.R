@@ -35,7 +35,7 @@ test_that("ABI and input constructors validate arguments without C runtime", {
 
 test_that("recurrence, depletion, state resumption, and particle batch match", {
   skip_if_no_cr_lib()
-  expect_identical(cr_abi_version(), 1L)
+  expect_identical(cr_abi_version(), 2L)
 
   gi <- c(0.3, 0.5, 0.2)
   h1 <- c(4, 6, 8)

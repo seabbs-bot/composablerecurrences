@@ -157,7 +157,7 @@ In retrospective evaluation, you often hold a complete observed reporting triang
 ```{r table-cut-run}
 set.seed(11)
 obs_full <- matrix(
-  rpois(length(tri_full), as.double(tri_full)),
+  rnbinom(length(tri_full), mu = as.double(tri_full), size = 15),
   nrow = nrow(tri_full), ncol = ncol(tri_full)
 )
 obs_day12 <- cr_table_contributions(obs_full, stop = 12L)

@@ -14,8 +14,11 @@ cr_smc2(
   min_accept_rate = 0.2,
   n_param_particles = 48L,
   n_rejuvenate = 2L,
-  prior_lower = c(0, 0.01, 0.85, 2),
-  prior_upper = c(0.15, 0.25, 1, 50),
+  ar_order = 1L,
+  prior_lower = NULL,
+  prior_upper = NULL,
+  proposal = c("rw_cov", "independent", "rw_diag"),
+  proposal_scale = NULL,
   proposal_sd = NULL,
   mixing = "independent",
   epsilon = 0.1,
@@ -23,6 +26,12 @@ cr_smc2(
   r0 = 1,
   init_sd = 0.25,
   ascertainment = 1,
+  truncation = NULL,
+  dow_effect = NULL,
+  week_effect = FALSE,
+  week_length = 7L,
+  start_dow = 1L,
+  dow_prior_sd = 0.35,
   history = NULL,
   imports = NULL,
   ess_threshold = 0.5,
@@ -42,11 +51,14 @@ time, with lag 0 in row 1 (\code{s + l > T} unreported cells may be \code{0} or
 
 \item{gi}{Numeric generation-interval PMF (lag 1 first).}
 
-\item{delay}{Numeric reporting-delay PMF (lag 0 first): vector of length
-\code{L_d} or \verb{S x L_d} matrix.}
+\item{delay}{Numeric reporting-delay PMF (lag 0 first: vector \code{L_d} or
+\verb{S x L_d} matrix), or a list of delay PMFs chaining multiple
+\code{EpiNow2}-style delay stages (\code{pre_delay} + reporting \code{delay} for reporting
+triangles, or composed into a single PMF for daily cases).}
 
-\item{obs_type}{Character; \code{"auto"} (detects 3D or \code{triangle} vs aggregated
-cases), \code{"cases"}, or \code{"triangle"}.}
+\item{obs_type}{Character; \code{"auto"} (selects \code{"triangle"} for 3D reporting
+triangles vs \code{"cases"} for 1D/2D aggregated cases), \code{"cases"}, or
+\code{"triangle"}.}
 
 \item{n_particles}{Integer initial number of inner state particles \code{P} per
 parameter particle (\code{128L} by default).}
@@ -65,17 +77,27 @@ following Chopin, Jacob, and Papaspiliopoulos (2013) (\code{0.2} by default).}
 \item{n_rejuvenate}{Integer number of PMMH rejuvenation sweeps after outer
 resampling (\code{2L} by default).}
 
-\item{prior_lower}{Named or length-4 numeric vector giving uniform prior
-lower bounds for \verb{(sigma_global, sigma_local, phi, dispersion)}.
-Defaults to \code{c(0.0, 0.01, 0.85, 2.0)} for Negative Binomial counts; set
-the fourth entry of both bounds to \code{0.0} for Poisson.}
+\item{ar_order}{Integer autoregressive order \code{p >= 1L} for \verb{log R_\{k,t\}}
+(\code{1L} by default).}
 
-\item{prior_upper}{Named or length-4 numeric vector giving uniform prior
-upper bounds for \verb{(sigma_global, sigma_local, phi, dispersion)}.
-Defaults to \code{c(0.15, 0.25, 1.0, 50.0)}.}
+\item{prior_lower}{Named or length-\code{3 + ar_order} numeric vector giving
+uniform prior lower bounds for \verb{(sigma_global, sigma_local, phi1..phip, dispersion)}. Defaults to \code{c(0.0, 0.01, 0.85, 2.0)} when \code{ar_order == 1L}.
+The final entry (\code{dispersion}) must be strictly positive (\verb{> 0}).}
 
-\item{proposal_sd}{Optional length-4 numeric vector of random-walk MH
-proposal SDs (defaults to \code{0.18 * (prior_upper - prior_lower)}).}
+\item{prior_upper}{Named or length-\code{3 + ar_order} numeric vector giving
+uniform prior upper bounds (\code{c(0.15, 0.25, 1.0, 50.0)} when
+\code{ar_order == 1L}).}
+
+\item{proposal}{Character MH proposal kernel for core parameters: \code{"rw_cov"}
+(empirical weighted-covariance random walk, default), \code{"independent"}
+(Chopin independent Gaussian fit), or \code{"rw_diag"} (diagonal random walk).}
+
+\item{proposal_scale}{Optional positive multiplier for the MH proposal
+scale (\code{NULL} uses theoretical defaults \code{2.38 / sqrt(d_free)} for
+\code{"rw_cov"} and \code{1.0} otherwise).}
+
+\item{proposal_sd}{Optional length-\code{3 + ar_order} numeric vector of positive
+random-walk MH proposal SDs used by \code{"rw_diag"}.}
 
 \item{mixing}{Character (\code{"independent"}, \code{"assortative"}, \code{"custom"}) or an
 \verb{S x S} contact matrix.}
@@ -92,6 +114,25 @@ hazard depletion (\code{NULL} for an undepleted renewal process).}
 
 \item{ascertainment}{Scalar or length-\code{S} reporting probability in \verb{(0, 1]}.}
 
+\item{truncation}{Optional numeric right-truncation delay PMF (lag 0 first)
+used for right-truncated nowcasting when \code{obs_type = "cases"}. Disallowed
+when \code{obs_type = "triangle"}.}
+
+\item{dow_effect}{Optional positive day-of-week multiplier vector of length
+\code{W >= 2L} (normalised internally to mean \code{1.0}).}
+
+\item{week_effect}{Logical; estimate a zero-sum softmax day-of-week cycle of
+length \code{week_length} alongside \code{theta} (\code{FALSE} by default).}
+
+\item{week_length}{Integer cycle length \code{W >= 2L} when \code{week_effect = TRUE}
+(\code{7L} by default).}
+
+\item{start_dow}{Integer 1-based day index in \verb{1..W} for the first report
+step (\code{1L} by default).}
+
+\item{dow_prior_sd}{Positive Normal prior SD on zero-sum day-of-week log
+effects when \code{week_effect = TRUE} (\code{0.35} by default).}
+
 \item{history}{Optional pre-start infection seed (\verb{S x H} matrix or vector).
 When \code{NULL}, an exponential seed is computed via \code{\link[=cr_growth]{cr_growth()}} from initial
 observations and \code{r0}.}
@@ -106,18 +147,19 @@ observations and \code{r0}.}
 }
 \value{
 An S3 object of class \code{c("cr_smc2_fit", "cr_smc_fit")} containing
-\code{theta_draws} (\verb{4 x M} matrix with rownames), \code{log_evidence},
-\code{outer_ess}, \code{accept_rate}, \code{initial_n_particles}, \code{n_expansions}, the
-expanded final \code{n_particles}, and smoothed latent state and nowcast draws.
+\code{theta_draws} (\verb{(3 + ar_order) x M}), optional \code{dow_draws} (\verb{W x M}),
+\code{log_evidence}, \code{outer_ess}, \code{accept_rate}, \code{initial_n_particles},
+\code{n_expansions}, the expanded final \code{n_particles}, and smoothed latent state
+and nowcast draws.
 }
 \description{
-Runs sequential Monte Carlo squared (SMC2) in C over outer hyperparameter
-particles \verb{theta = (sigma_global, sigma_local, phi, dispersion)} with inner
-particle-filter marginal likelihoods and particle marginal
-Metropolis-Hastings rejuvenation moves.
-Jointly infers global and local stratum \code{R_t} innovation SDs, persistence,
-observation dispersion, latent \verb{R_\{k,t\}}, and right-truncated
-reporting-triangle nowcasts.
+Runs sequential Monte Carlo squared (SMC2) in trimmed Julia over outer
+hyperparameter particles \verb{theta = (sigma_global, sigma_local, phi1..phip, dispersion)} with inner particle-filter marginal likelihoods and particle
+marginal Metropolis-Hastings rejuvenation moves.
+Supports empirical weighted-covariance random-walk, Chopin independent
+Gaussian, or diagonal random-walk MH proposals, blocked day-of-week effect
+estimation, delay chains, AR(\code{p}) dynamics, and adaptive inner-particle
+expansion.
 }
 \examples{
 \dontshow{if (cr_has_lib()) withAutoprint(\{ # examplesIf}
@@ -125,16 +167,14 @@ set.seed(99)
 gi <- c(0.25, 0.5, 0.25)
 delay <- c(0.4, 0.4, 0.2)
 inf <- cr_recurrence_simple(gi, rt = rep(1.2, 20), history = c(10, 11, 12))
-obs <- rpois(20, cr_convolve(inf, delay))
+obs <- stats::rnbinom(20, mu = cr_convolve(inf, delay), size = 12)
 fit2 <- cr_smc2(
   obs,
   gi = gi,
   delay = delay,
-  n_particles = 80L,
-  n_param_particles = 20L,
-  n_rejuvenate = 1L,
-  prior_lower = c(0, 0.01, 0.99, 0),
-  prior_upper = c(0, 0.25, 1.0, 0)
+  n_particles = 64L,
+  n_param_particles = 16L,
+  n_rejuvenate = 1L
 )
 summary(fit2)
 \dontshow{\}) # examplesIf}
@@ -142,6 +182,7 @@ summary(fit2)
 \seealso{
 Other smc:
 \code{\link[=as.data.frame.cr_smc_fit]{as.data.frame.cr_smc_fit()}},
+\code{\link[=cr_compose_delays]{cr_compose_delays()}},
 \code{\link[=cr_mixing_matrix]{cr_mixing_matrix()}},
 \code{\link[=cr_smc]{cr_smc()}},
 \code{\link[=cr_step_particles]{cr_step_particles()}},

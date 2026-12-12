@@ -13,9 +13,9 @@ Discrete-time renewal equations, susceptible depletion, multi-strata mixing, del
 \seealso{
 Useful links:
 \itemize{
-  \item \url{https://seabbs-bot.github.io/composablerecurrences/}
-  \item \url{https://github.com/seabbs-bot/composablerecurrences}
-  \item Report bugs at \url{https://github.com/seabbs-bot/composablerecurrences/issues}
+  \item \url{https://seabbs.github.io/composablerecurrences/}
+  \item \url{https://github.com/seabbs/composablerecurrences}
+  \item Report bugs at \url{https://github.com/seabbs/composablerecurrences/issues}
 }
 
 }

@@ -107,24 +107,113 @@ if (identical(tolower(Sys.getenv("COMPOSABLERECURRENCES_OFFLINE")), "true")) {
   quit(save = "no", status = 0L)
 }
 
+.release_sha256 <- list(
+  "linux-x86_64" = paste0(
+    "0c7c3ce6c1a7b6e945304670b80090b9",
+    "580cb3f0482ea847bf8f9368778a3cde"
+  ),
+  "linux-aarch64" = paste0(
+    "c123496d895d08b98aae260691a5ebd7",
+    "87303bb3b4255d224468352619fc3473"
+  ),
+  "macos-aarch64" = paste0(
+    "c16d7780e0316a1c457073d74fc414d0",
+    "1dce312231c32f46cb953b19f4538c76"
+  ),
+  "windows-x86_64" = paste0(
+    "8894cdb535227cb3302a4b9adefd26f5",
+    "1b66c76d854befa12d89d35a06c2694f"
+  )
+)
+
+.run_hash_cmd <- function(bin, args) {
+  if (!nzchar(bin)) {
+    return(NULL)
+  }
+  out <- tryCatch(
+    suppressWarnings(system2(bin, args, stdout = TRUE, stderr = FALSE)),
+    error = function(e) NULL
+  )
+  st <- attr(out, "status")
+  if (!is.null(st) && !identical(st, 0L)) {
+    return(NULL)
+  }
+  if (!is.character(out) || length(out) < 1L) {
+    return(NULL)
+  }
+  line <- sub("^\\\\", "", trimws(out[[1L]]))
+  hash <- tolower(sub("\\s+.*$", "", line))
+  if (grepl("^[0-9a-f]{64}$", hash)) {
+    return(hash)
+  }
+  return(NULL)
+}
+
+.compute_sha256 <- function(path) {
+  ns <- asNamespace("tools")
+  if (exists("sha256sum", envir = ns, inherits = FALSE)) {
+    fn <- get("sha256sum", envir = ns, inherits = FALSE)
+    res <- tryCatch(fn(path), error = function(e) NULL)
+    if (is.character(res) && length(res) >= 1L && nzchar(res[[1L]])) {
+      hash <- tolower(trimws(res[[1L]]))
+      if (grepl("^[0-9a-f]{64}$", hash)) {
+        return(hash)
+      }
+    }
+  }
+  hash <- .run_hash_cmd(Sys.which("shasum"), c("-a", "256", shQuote(path)))
+  if (!is.null(hash)) {
+    return(hash)
+  }
+  return(.run_hash_cmd(Sys.which("sha256sum"), shQuote(path)))
+}
+
+.verify_release_sha256 <- function(archive_path, target, expected_sha) {
+  if (is.null(expected_sha) || !nzchar(expected_sha)) {
+    return(invisible(TRUE))
+  }
+  actual <- .compute_sha256(archive_path)
+  if (is.null(actual)) {
+    message(
+      "composablerecurrences: no SHA-256 tool available; skipping digest check"
+    )
+    return(invisible(TRUE))
+  }
+  if (!identical(tolower(actual), tolower(expected_sha))) {
+    stop(
+      sprintf(
+        "SHA-256 mismatch for %s: expected %s, got %s",
+        target, expected_sha, actual
+      ),
+      call. = FALSE
+    )
+  }
+  message("composablerecurrences: verified SHA-256 for ", target)
+  return(invisible(TRUE))
+}
+
 if (!is.null(target)) {
   ext <- if (target == "windows-x86_64") "zip" else "tar.gz"
   asset <- sprintf("libcomposablerecurrences-%s.%s", target, ext)
-  tag <- Sys.getenv("COMPOSABLERECURRENCES_CLIB_TAG", unset = "clib-v0.1.0")
+  tag <- Sys.getenv("COMPOSABLERECURRENCES_CLIB_TAG", unset = "clib-v0.2.0")
   custom_base <- Sys.getenv("COMPOSABLERECURRENCES_RELEASE_BASE", unset = "")
+  default_base <- sprintf(
+    "https://github.com/seabbs/composablerecurrences/releases/download/%s",
+    tag
+  )
   bases <- c(
     if (nzchar(custom_base)) custom_base,
-    sprintf(
-      "https://github.com/seabbs-bot/composablerecurrences/releases/download/%s",
-      tag
-    ),
-    "https://github.com/EpiAware/ComposableRecurrences.jl/releases/latest/download"
+    default_base
   )
   tmp_archive <- tempfile(fileext = paste0(".", ext))
   tmp_unpack <- tempfile("crlib_unpack_")
   dir.create(tmp_unpack, recursive = TRUE, showWarnings = FALSE)
-  old_timeout <- getOption("timeout")
-  options(timeout = max(300L, old_timeout))
+  old_timeout <- getOption("timeout", default = 60L)
+  timeout_val <- suppressWarnings(as.numeric(old_timeout))
+  if (is.null(old_timeout) || length(timeout_val) != 1L || is.na(timeout_val)) {
+    timeout_val <- 60
+  }
+  options(timeout = max(300, timeout_val))
   on.exit({
     options(timeout = old_timeout)
     unlink(c(tmp_archive, tmp_unpack), recursive = TRUE)
@@ -139,6 +228,10 @@ if (!is.null(target)) {
     }, error = function(e) FALSE)
     if (isTRUE(ok)) {
       message("composablerecurrences: downloaded ", url)
+      if (!nzchar(custom_base) && identical(tag, "clib-v0.2.0") &&
+          identical(b, default_base)) {
+        .verify_release_sha256(tmp_archive, target, .release_sha256[[target]])
+      }
       extracted <- tryCatch({
         if (ext == "zip") {
           utils::unzip(tmp_archive, exdir = tmp_unpack)

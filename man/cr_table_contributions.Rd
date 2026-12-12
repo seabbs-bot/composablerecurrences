@@ -33,6 +33,7 @@ cr_table_contributions(tri, stop = 4L)
 }
 \seealso{
 Other convolution:
+\code{\link[=cr_compose_delays]{cr_compose_delays()}},
 \code{\link[=cr_contributions]{cr_contributions()}},
 \code{\link[=cr_convolve]{cr_convolve()}},
 \code{\link[=cr_kernel]{cr_kernel()}}

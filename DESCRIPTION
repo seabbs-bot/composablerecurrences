@@ -1,6 +1,6 @@
 Package: composablerecurrences
 Title: Composable Recurrences, Reporting Triangles, and Real-Time SMC2
-Version: 0.0.0.1000
+Version: 0.1.0.9000
 Authors@R: c(
     person(
       given = "Sam",
@@ -15,9 +15,9 @@ Description: Discrete-time renewal equations, susceptible depletion,
     triangles, and sequential Monte Carlo (SMC and SMC2) real-time inference
     backed by the 'ComposableRecurrences.jl' C shared library.
 License: MIT + file LICENSE
-URL: https://seabbs-bot.github.io/composablerecurrences/,
-    https://github.com/seabbs-bot/composablerecurrences
-BugReports: https://github.com/seabbs-bot/composablerecurrences/issues
+URL: https://seabbs.github.io/composablerecurrences/,
+    https://github.com/seabbs/composablerecurrences
+BugReports: https://github.com/seabbs/composablerecurrences/issues
 Depends:
     R (>= 4.1.0)
 Imports:

@@ -15,6 +15,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"c_cr_table_contributions", (DL_FUNC)&c_cr_table_contributions, 6},
     {"c_cr_window_sums", (DL_FUNC)&c_cr_window_sums, 6},
     {"c_cr_growth", (DL_FUNC)&c_cr_growth, 6},
+    {"c_cr_compose_delays", (DL_FUNC)&c_cr_compose_delays, 2},
     {"c_cr_smc_run", (DL_FUNC)&c_cr_smc_run, 1},
     {"c_cr_smc2_run", (DL_FUNC)&c_cr_smc2_run, 1},
     {NULL, NULL, 0}

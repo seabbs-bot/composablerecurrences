@@ -51,6 +51,7 @@ cr_convolve(c(10, 12, 15, 20), kernel = c(0.2, 0.5, 0.3))
 }
 \seealso{
 Other convolution:
+\code{\link[=cr_compose_delays]{cr_compose_delays()}},
 \code{\link[=cr_contributions]{cr_contributions()}},
 \code{\link[=cr_kernel]{cr_kernel()}},
 \code{\link[=cr_table_contributions]{cr_table_contributions()}}

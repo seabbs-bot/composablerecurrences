@@ -68,6 +68,7 @@ static void *cr_sym_ptr(cr_dl_t h, const char *name) {
   p = dlsym(h, name);
 #endif
   if (p == NULL) {
+    cr_close_lib(h);
     Rf_error("libcomposablerecurrences is missing symbol '%s'", name);
   }
   return p;
@@ -186,6 +187,9 @@ SEXP c_cr_load_lib(SEXP s_path) {
   CR_LOAD_SYM(tbl.table_contributions, h, "cr_table_contributions");
   CR_LOAD_SYM(tbl.window_sums, h, "cr_window_sums");
   CR_LOAD_SYM(tbl.growth, h, "cr_growth");
+  CR_LOAD_SYM(tbl.compose_delays, h, "cr_compose_delays");
+  CR_LOAD_SYM(tbl.smc_run, h, "cr_smc_run");
+  CR_LOAD_SYM(tbl.smc2_run, h, "cr_smc2_run");
   tbl.loaded = 1;
 
   g_handle = h;
