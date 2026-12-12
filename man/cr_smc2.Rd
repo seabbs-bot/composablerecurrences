@@ -56,8 +56,9 @@ time, with lag 0 in row 1 (\code{s + l > T} unreported cells may be \code{0} or
 \code{EpiNow2}-style delay stages (\code{pre_delay} + reporting \code{delay} for reporting
 triangles, or composed into a single PMF for daily cases).}
 
-\item{obs_type}{Character; \code{"auto"} (detects 3D or \code{triangle} vs aggregated
-cases), \code{"cases"}, or \code{"triangle"}.}
+\item{obs_type}{Character; \code{"auto"} (selects \code{"triangle"} for 3D reporting
+triangles vs \code{"cases"} for 1D/2D aggregated cases), \code{"cases"}, or
+\code{"triangle"}.}
 
 \item{n_particles}{Integer initial number of inner state particles \code{P} per
 parameter particle (\code{128L} by default).}

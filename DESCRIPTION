@@ -1,6 +1,6 @@
 Package: composablerecurrences
 Title: Composable Recurrences, Reporting Triangles, and Real-Time SMC2
-Version: 0.0.0.1000
+Version: 0.1.0.9000
 Authors@R: c(
     person(
       given = "Sam",

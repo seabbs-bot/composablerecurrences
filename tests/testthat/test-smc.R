@@ -164,7 +164,7 @@ test_that("cr_smc supports delay chains, truncation, AR(p), and DOW", {
   )
 })
 
-test_that("cr_smc fits multi-strata reporting triangles with chain and nowcast", {
+test_that("cr_smc fits multi-strata triangles with chain and nowcast", {
   skip_if_no_cr_lib()
   set.seed(202)
 
@@ -186,7 +186,9 @@ test_that("cr_smc fits multi-strata reporting triangles with chain and nowcast",
     indexing = "primary"
   )
   full_obs_tri <- array(
-    stats::rnbinom(length(full_exp_tri), mu = as.double(full_exp_tri), size = 18),
+    stats::rnbinom(
+      length(full_exp_tri), mu = as.double(full_exp_tri), size = 18
+    ),
     dim = dim(full_exp_tri)
   )
   trunc_obs_tri <- cr_table_contributions(full_obs_tri, stop = t_len)
@@ -417,5 +419,140 @@ test_that("cr_smc and cr_smc2 enforce strictly positive dispersion", {
       prior_upper = c(0.1, 0.2, 1.0, 0.0)
     ),
     "dispersion"
+  )
+})
+
+test_that("cr_smc2 supports triangle chains, week_effect, AR(3), and update", {
+  skip_if_no_cr_lib()
+  set.seed(606)
+
+  gi <- c(0.3, 0.5, 0.2)
+  pre_d <- c(0.4, 0.6)
+  delay <- c(0.3, 0.45, 0.25)
+  t_len <- 18L
+  h0 <- c(22, 25, 28)
+  inf <- cr_recurrence_simple(gi, rt = rep(1.25, t_len), history = h0)
+  onsets <- cr_convolve(inf, pre_d, history = h0)
+  full_exp <- cr_contributions(
+    onsets,
+    delay,
+    stop = t_len + length(delay) - 1L,
+    indexing = "primary"
+  )
+  full_obs <- array(
+    stats::rnbinom(length(full_exp), mu = as.double(full_exp), size = 16),
+    dim = dim(full_exp)
+  )
+  tri_obs <- cr_table_contributions(full_obs, stop = t_len)
+
+  fit_tri2 <- cr_smc2(
+    observations = tri_obs,
+    gi = gi,
+    delay = list(pre_d, delay),
+    obs_type = "triangle",
+    n_particles = 32L,
+    max_particles = 32L,
+    n_param_particles = 10L,
+    n_rejuvenate = 1L,
+    week_effect = TRUE,
+    week_length = 7L,
+    r0 = 1.25,
+    history = h0,
+    nowcast_draws = 16L
+  )
+  expect_s3_class(fit_tri2, "cr_smc2_fit")
+  expect_identical(dim(fit_tri2$obs_tri), c(1L, length(delay), t_len))
+  expect_equal(
+    mean(fit_tri2$model_spec$dow_w),
+    1.0,
+    tolerance = 1e-10
+  )
+
+  # AR(3) hyperparameter inference keeps model_spec$phi stationary
+  cases_obs <- colSums(full_obs[, seq_len(t_len), drop = FALSE])
+  fit_ar3 <- cr_smc2(
+    observations = cases_obs,
+    gi = gi,
+    delay = list(pre_d, delay),
+    n_particles = 32L,
+    max_particles = 32L,
+    n_param_particles = 10L,
+    n_rejuvenate = 1L,
+    ar_order = 3L,
+    prior_lower = c(
+      dispersion = 4.0, phi1 = 0.6, phi2 = -0.3, phi3 = -0.2,
+      sigma_local = 0.01, sigma_global = 0.0
+    ),
+    prior_upper = c(
+      dispersion = 30.0, phi1 = 1.1, phi2 = 0.2, phi3 = 0.2,
+      sigma_local = 0.15, sigma_global = 0.0
+    ),
+    week_effect = TRUE,
+    week_length = 7L,
+    r0 = 1.25,
+    history = h0,
+    nowcast_draws = 16L
+  )
+  expect_identical(nrow(fit_ar3$theta_draws), 6L)
+  expect_true(.ar_is_stable(fit_ar3$model_spec$phi))
+  expect_equal(
+    mean(fit_ar3$model_spec$dow_w),
+    1.0,
+    tolerance = 1e-10
+  )
+
+  # Online cr_update() after cr_smc2(..., week_effect = TRUE)
+  fit_upd <- cr_update(fit_ar3, cases_obs[17:18])
+  expect_identical(fit_upd$n_times, t_len + 2L)
+  expect_true(is.finite(fit_upd$log_lik))
+})
+
+test_that("cr_smc and cr_smc2 validate inputs and uncoupled unequal r0 seed", {
+  skip_if_no_cr_lib()
+  set.seed(707)
+
+  gi <- c(0.3, 0.5, 0.2)
+  delay <- c(0.5, 0.3, 0.2)
+  obs2 <- rbind(rep(20, 12L), rep(15, 12L))
+  fit_indep <- cr_smc(
+    observations = obs2,
+    gi = gi,
+    delay = delay,
+    n_particles = 60L,
+    mixing = "independent",
+    r0 = c(1.5, 0.85),
+    nowcast_draws = 0L
+  )
+  expect_true(all(fit_indep$infections_draws > 0.0))
+
+  obs1 <- rep(20, 12L)
+  expect_error(
+    cr_smc2(obs1, gi = gi, init_sd = -0.1),
+    "init_sd"
+  )
+  expect_error(
+    cr_smc2(obs1, gi = gi, nowcast_draws = -1L),
+    "nowcast_draws"
+  )
+  expect_error(
+    cr_smc2(obs1, gi = gi, proposal_scale = 0.0),
+    "proposal_scale"
+  )
+  expect_error(
+    cr_smc2(
+      obs1,
+      gi = gi,
+      prior_lower = c(bad = 0.0, sigma_local = 0.01, phi = 0.85,
+                      dispersion = 2.0)
+    ),
+    "prior_lower"
+  )
+  expect_error(
+    cr_smc(matrix(numeric(0), nrow = 0L, ncol = 5L), gi = gi),
+    "observations"
+  )
+  expect_error(
+    cr_smc(matrix(numeric(0), nrow = 2L, ncol = 0L), gi = gi),
+    "observations"
   )
 })

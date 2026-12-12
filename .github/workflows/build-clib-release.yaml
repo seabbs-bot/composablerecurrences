@@ -2,14 +2,12 @@ on:
   pull_request:
     paths:
       - '.github/workflows/build-clib-release.yaml'
-  release:
-    types: [published]
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to upload prebuilt C libraries to (e.g. clib-v0.1.0)"
+        description: "Release tag to upload prebuilt C libraries to (e.g. clib-v0.2.0)"
         required: false
-        default: "clib-v0.1.0"
+        default: "clib-v0.2.0"
 
 name: build-clib-release
 
@@ -45,7 +43,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: EpiAware/ComposableRecurrences.jl
-          ref: 99f069670966147db0111f89c710015669c2691a
+          ref: 4ce7bdb8f312bbed155b952a160d7a887d79601c
           path: _cr_jl
 
       - uses: julia-actions/setup-julia@v2
@@ -119,7 +117,7 @@ jobs:
       - name: Create or update release with prebuilt C libraries
         shell: bash
         run: |
-          TAG="${{ github.event.release.tag_name || inputs.tag || 'clib-v0.1.0' }}"
+          TAG="${{ inputs.tag || 'clib-v0.2.0' }}"
           if ! gh release view "$TAG" -R "${{ github.repository }}" >/dev/null 2>&1; then
             gh release create "$TAG" dist/* \
               -R "${{ github.repository }}" \

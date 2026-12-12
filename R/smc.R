@@ -149,8 +149,9 @@ cr_compose_delays <- function(delays, n_strata = NULL) {
 #'   `S x L_d` matrix), or a list of delay PMFs chaining multiple
 #'   `EpiNow2`-style delay stages (`pre_delay` + reporting `delay` for reporting
 #'   triangles, or composed into a single PMF for daily cases).
-#' @param obs_type Character; `"auto"` (detects 3D or `triangle` vs aggregated
-#'   cases), `"cases"`, or `"triangle"`.
+#' @param obs_type Character; `"auto"` (selects `"triangle"` for 3D reporting
+#'   triangles vs `"cases"` for 1D/2D aggregated cases), `"cases"`, or
+#'   `"triangle"`.
 #' @param n_particles Integer number of particles `P >= 10L`.
 #' @param mixing Character (`"independent"`, `"assortative"`, `"custom"`) or an
 #'   `S x S` contact matrix.
@@ -450,6 +451,8 @@ cr_smc2 <- function(
   checkmate::assert_int(n_rejuvenate, lower = 0L)
   checkmate::assert_int(ar_order, lower = 1L)
   checkmate::assert_flag(week_effect)
+  checkmate::assert_number(init_sd, lower = 0.0, finite = TRUE)
+  checkmate::assert_int(nowcast_draws, lower = 0L)
   arp <- as.integer(ar_order)
   d_core <- 3L + arp
   p_info <- .validate_smc2_priors(
@@ -517,8 +520,6 @@ cr_smc2 <- function(
     init_lrt = NULL,
     init_dtail = NULL
   )
-  checkmate::assert_number(init_sd, lower = 0.0, finite = TRUE)
-  checkmate::assert_int(nowcast_draws, lower = 0L)
 
   prop_code <- switch(
     proposal,
@@ -557,11 +558,26 @@ cr_smc2 <- function(
   nc_fin <- min(as.integer(nowcast_draws), p_fin)
   pf <- .slice_pf_particles(raw$pf, p_fin, nc_fin)
 
-  th_means <- rowMeans(raw$theta_draws)
-  dow_w_out <- if (week_effect && !is.null(raw$dow_draws)) {
-    as.double(rowMeans(raw$dow_draws))
+  th_fin <- rowMeans(raw$theta_draws)
+  phi_fin <- th_fin[2L + seq_len(arp)]
+  use_best <- any(th_fin < lo - 1e-12 | th_fin > hi + 1e-12) ||
+    !.ar_is_stable(phi_fin)
+  if (use_best) {
+    m_best <- which.max(raw$theta_log_lik)
+    th_fin <- as.double(raw$theta_draws[, m_best])
+    dow_w_out <- if (week_effect && !is.null(raw$dow_draws)) {
+      as.double(raw$dow_draws[, m_best])
+    } else {
+      prep$dow_w
+    }
   } else {
-    prep$dow_w
+    th_fin <- pmin(pmax(th_fin, lo), hi)
+    dow_w_out <- if (week_effect && !is.null(raw$dow_draws)) {
+      gm <- exp(rowMeans(log(raw$dow_draws)))
+      as.double(gm * (length(gm) / sum(gm)))
+    } else {
+      prep$dow_w
+    }
   }
   next_dow <- if (dow_len_eff >= 2L) {
     ((prep$start_dow - 1L + prep$T) %% dow_len_eff) + 1L
@@ -606,13 +622,13 @@ cr_smc2 <- function(
           next_start_dow = next_dow,
           coupling = prep$coup_mat,
           population = population,
-          sigma_global = th_means[[1L]],
-          sigma_local = th_means[[2L]],
-          phi = as.double(th_means[2L + seq_len(arp)]),
+          sigma_global = th_fin[[1L]],
+          sigma_local = th_fin[[2L]],
+          phi = as.double(th_fin[2L + seq_len(arp)]),
           ar_order = arp,
           r0 = prep$r0_vec,
           init_sd = as.double(init_sd),
-          dispersion = th_means[[d_core]],
+          dispersion = th_fin[[d_core]],
           rho = prep$rho_vec,
           ess_threshold = as.double(ess_threshold),
           nowcast_draws = as.integer(nowcast_draws)
@@ -805,9 +821,32 @@ cr_update <- function(fit, new_observations, imports = NULL) {
   return(pf)
 }
 
+.align_theta_vec <- function(x, expected_names, arg_name) {
+  checkmate::assert_numeric(
+    x,
+    len = length(expected_names),
+    any.missing = FALSE,
+    finite = TRUE,
+    .var.name = arg_name
+  )
+  nms <- names(x)
+  if (!is.null(nms) && any(nzchar(nms))) {
+    if (!setequal(nms, expected_names)) {
+      cli::cli_abort(paste(
+        "Named {.arg {arg_name}} must contain names",
+        "{.val {expected_names}}."
+      ))
+    }
+    x <- x[expected_names]
+  }
+  return(as.double(x))
+}
+
 .validate_smc2_priors <- function(
   prior_lower, prior_upper, arp, d_core, proposal_scale, proposal_sd
 ) {
+  phi_names <- if (arp == 1L) "phi" else paste0("phi", seq_len(arp))
+  expected_names <- c("sigma_global", "sigma_local", phi_names, "dispersion")
   if (is.null(prior_lower)) {
     prior_lower <- if (arp == 1L) {
       c(0.0, 0.01, 0.85, 2.0)
@@ -822,20 +861,8 @@ cr_update <- function(fit, new_observations, imports = NULL) {
       c(0.15, 0.25, rep(1.2, arp), 50.0)
     }
   }
-  checkmate::assert_numeric(
-    prior_lower,
-    len = d_core,
-    any.missing = FALSE,
-    finite = TRUE
-  )
-  checkmate::assert_numeric(
-    prior_upper,
-    len = d_core,
-    any.missing = FALSE,
-    finite = TRUE
-  )
-  lo <- as.double(prior_lower)
-  hi <- as.double(prior_upper)
+  lo <- .align_theta_vec(prior_lower, expected_names, "prior_lower")
+  hi <- .align_theta_vec(prior_upper, expected_names, "prior_upper")
   if (lo[1L] < 0.0 || lo[2L] < 0.0) {
     cli::cli_abort("Lower bounds for {.val sigma} must be non-negative.")
   }
@@ -850,17 +877,18 @@ cr_update <- function(fit, new_observations, imports = NULL) {
   if (arp == 1L && (abs(lo[3L]) > 1.0 || abs(hi[3L]) > 1.0)) {
     cli::cli_abort("Bounds for AR(1) {.val phi} must lie in [-1, 1].")
   }
-  prop_scale <- proposal_scale %||% 0.0
-  checkmate::assert_number(prop_scale, lower = 0.0, finite = TRUE)
+  if (is.null(proposal_scale)) {
+    prop_scale <- 0.0
+  } else {
+    checkmate::assert_number(proposal_scale, lower = 0.0, finite = TRUE)
+    if (proposal_scale <= 0.0) {
+      cli::cli_abort("{.arg proposal_scale} must be strictly positive.")
+    }
+    prop_scale <- as.double(proposal_scale)
+  }
   prop <- NULL
   if (!is.null(proposal_sd)) {
-    checkmate::assert_numeric(
-      proposal_sd,
-      len = d_core,
-      any.missing = FALSE,
-      finite = TRUE
-    )
-    prop <- as.double(proposal_sd)
+    prop <- .align_theta_vec(proposal_sd, expected_names, "proposal_sd")
     if (any(prop[hi > lo] <= 0.0)) {
       cli::cli_abort(
         "{.arg proposal_sd} entries for free parameters must be > 0."
@@ -972,6 +1000,12 @@ cr_update <- function(fit, new_observations, imports = NULL) {
       )
     }
     if (is.matrix(observations)) {
+      checkmate::assert_matrix(
+        observations,
+        mode = "numeric",
+        min.rows = 1L,
+        min.cols = 1L
+      )
       checkmate::assert_numeric(observations, lower = 0.0, finite = TRUE)
       S <- nrow(observations)
       T_len <- ncol(observations)
@@ -994,6 +1028,12 @@ cr_update <- function(fit, new_observations, imports = NULL) {
   }
   checkmate::assert_numeric(observations, lower = 0.0, finite = TRUE)
   if (length(d_obs) == 2L) {
+    checkmate::assert_matrix(
+      observations,
+      mode = "numeric",
+      min.rows = 1L,
+      min.cols = 1L
+    )
     S <- 1L
     obs_tri <- array(
       as.double(observations),
@@ -1001,6 +1041,12 @@ cr_update <- function(fit, new_observations, imports = NULL) {
     )
     T_len <- d_obs[2L]
   } else if (length(d_obs) == 3L) {
+    checkmate::assert_array(observations, mode = "numeric", d = 3L)
+    if (any(d_obs < 1L)) {
+      cli::cli_abort(
+        "Triangle {.arg observations} dimensions must all be >= 1."
+      )
+    }
     S <- d_obs[1L]
     T_len <- d_obs[3L]
     obs_tri <- array(as.double(observations), dim = d_obs)
@@ -1194,11 +1240,16 @@ cr_update <- function(fit, new_observations, imports = NULL) {
 
   hist_info <- .build_smc_seed(
     init_state, history, obs_mode, obs_cases, obs_tri, rho_vec, gi, L_eff,
-    r0_vec, coup_mat, S
+    r0_vec, coup_mat, mixing, S
   )
   hist_mat <- hist_info$hist_mat
   n_init_hist <- hist_info$n_init_hist
-  n_delay_tail <- .resolve_delay_tail(init_dtail, obs_mode, L_eff, n_init_hist)
+  n_delay_tail <- .resolve_delay_tail(init_dtail, L_eff, n_init_hist)
+  obs_tri_cfg <- obs_tri
+  if (obs_mode == 1L && is.null(init_dtail) && n_delay_tail > 0L) {
+    obs_tri_cfg <- array(NA_real_, dim = c(S, L_d, n_delay_tail + T_len))
+    obs_tri_cfg[, , n_delay_tail + seq_len(T_len)] <- obs_tri
+  }
 
   imp_mat <- NULL
   if (!is.null(imports)) {
@@ -1231,7 +1282,7 @@ cr_update <- function(fit, new_observations, imports = NULL) {
     as.integer(start_dow_0),
     as.integer(nowcast_draws),
     obs_cases,
-    obs_tri,
+    obs_tri_cfg,
     pre_delay_w,
     delay_w,
     trunc_w,
@@ -1283,7 +1334,7 @@ cr_update <- function(fit, new_observations, imports = NULL) {
 
 .build_smc_seed <- function(
   init_state, history, obs_mode, obs_cases, obs_tri, rho_vec, gi, L_eff,
-  r0_vec, coup_mat, S
+  r0_vec, coup_mat, mixing, S
 ) {
   if (!is.null(init_state)) {
     return(list(hist_mat = NULL, n_init_hist = 0L))
@@ -1291,10 +1342,15 @@ cr_update <- function(fit, new_observations, imports = NULL) {
   if (is.null(history)) {
     init_tot <- .estimate_seed_scale(obs_mode, obs_cases, obs_tri, rho_vec)
     n_seed <- max(length(gi), L_eff - 1L)
+    seed_coup <- if (is.character(mixing) && mixing == "independent") {
+      NULL
+    } else {
+      coup_mat
+    }
     gr <- cr_growth(
       gi = as.double(gi),
       r0 = r0_vec,
-      coupling = coup_mat,
+      coupling = seed_coup,
       initial_infections = init_tot,
       n_history = n_seed
     )
@@ -1309,14 +1365,11 @@ cr_update <- function(fit, new_observations, imports = NULL) {
   return(list(hist_mat = hist_mat, n_init_hist = ncol(hist_mat)))
 }
 
-.resolve_delay_tail <- function(init_dtail, obs_mode, L_eff, n_init_hist) {
+.resolve_delay_tail <- function(init_dtail, L_eff, n_init_hist) {
   if (!is.null(init_dtail)) {
     return(dim(init_dtail)[2L])
   }
-  if (obs_mode == 0L) {
-    return(min(max(L_eff - 1L, 0L), n_init_hist))
-  }
-  return(0L)
+  return(min(max(L_eff - 1L, 0L), n_init_hist))
 }
 
 .estimate_seed_scale <- function(obs_mode, obs_cases, obs_tri, rho_vec) {

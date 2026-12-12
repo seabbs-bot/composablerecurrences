@@ -291,7 +291,8 @@ knitr::include_graphics("../man/figures/realtime-smc2.gif")
 
 ## Estimating innovation scales and dispersion with SMC2
 
-When the innovation scales, AR($p$) coefficients, day-of-week effects, or overdispersion $\theta = (\sigma_{\text{global}}, \sigma_{\text{local}}, \phi_{1..p}, \text{dispersion})$ are unknown, `cr_smc2()` runs an outer particle filter over $\theta$ with blocked PMMH rejuvenation sweeps using empirical weighted-covariance random-walk (`"rw_cov"`), Chopin independent Gaussian (`"independent"`), or diagonal (`"rw_diag"`) proposals.
+When the innovation scales, AR($p$) coefficients, day-of-week effects, or overdispersion $\theta = (\sigma_{\text{global}}, \sigma_{\text{local}}, \phi_{1..p}, \text{dispersion})$ are unknown, `cr_smc2()` runs an outer particle filter over $\theta$.
+It performs blocked PMMH rejuvenation sweeps using empirical weighted-covariance random-walk (`"rw_cov"`), Chopin independent Gaussian (`"independent"`), or diagonal (`"rw_diag"`) proposals.
 Following Chopin, Jacob, and Papaspiliopoulos (2013), the filter monitors rejuvenation acceptance at each sweep.
 When acceptance falls below `min_accept_rate` (default `0.2`), the inner particle count doubles up to `max_particles` (default `4L * n_particles`) using an exchange reweighting step before extra rejuvenation sweeps.
 
@@ -399,7 +400,8 @@ print(p_rt2, vp = grid::viewport(layout.pos.row = 2, layout.pos.col = 1))
 
 ## Delay chains, AR($p$), day-of-week effects, and case truncation
 
-Pass a list of delay PMFs `delay = list(pre_delay, rep_delay)` to separate pre-onset and reporting delays, `ar_order = 2L` for higher-order AR($p$) dynamics, `truncation = trunc_pmf` for right-truncated daily case nowcasting, and `week_effect = TRUE` to jointly infer a zero-sum day-of-week reporting cycle:
+Pass a list of delay PMFs `delay = list(pre_delay, rep_delay)` to separate pre-onset and reporting delays.
+Combine this with `ar_order = 2L` for AR($p$) dynamics, `truncation = trunc_pmf` for case nowcasting, and `week_effect = TRUE` for joint day-of-week estimation:
 
 ```{r dow-chain-run}
 pre_delay <- c(0.4, 0.6)

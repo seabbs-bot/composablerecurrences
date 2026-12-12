@@ -126,36 +126,46 @@ if (identical(tolower(Sys.getenv("COMPOSABLERECURRENCES_OFFLINE")), "true")) {
   )
 )
 
+.run_hash_cmd <- function(bin, args) {
+  if (!nzchar(bin)) {
+    return(NULL)
+  }
+  out <- tryCatch(
+    suppressWarnings(system2(bin, args, stdout = TRUE, stderr = FALSE)),
+    error = function(e) NULL
+  )
+  st <- attr(out, "status")
+  if (!is.null(st) && !identical(st, 0L)) {
+    return(NULL)
+  }
+  if (!is.character(out) || length(out) < 1L) {
+    return(NULL)
+  }
+  line <- sub("^\\\\", "", trimws(out[[1L]]))
+  hash <- tolower(sub("\\s+.*$", "", line))
+  if (grepl("^[0-9a-f]{64}$", hash)) {
+    return(hash)
+  }
+  return(NULL)
+}
+
 .compute_sha256 <- function(path) {
   ns <- asNamespace("tools")
   if (exists("sha256sum", envir = ns, inherits = FALSE)) {
     fn <- get("sha256sum", envir = ns, inherits = FALSE)
     res <- tryCatch(fn(path), error = function(e) NULL)
     if (is.character(res) && length(res) >= 1L && nzchar(res[[1L]])) {
-      return(tolower(trimws(res[[1L]])))
+      hash <- tolower(trimws(res[[1L]]))
+      if (grepl("^[0-9a-f]{64}$", hash)) {
+        return(hash)
+      }
     }
   }
-  shasum_bin <- Sys.which("shasum")
-  if (nzchar(shasum_bin)) {
-    out <- tryCatch(
-      system2(shasum_bin, c("-a", "256", shQuote(path)), stdout = TRUE, stderr = FALSE),
-      error = function(e) character()
-    )
-    if (length(out) >= 1L) {
-      return(tolower(sub("\\s+.*$", "", trimws(out[[1L]]))))
-    }
+  hash <- .run_hash_cmd(Sys.which("shasum"), c("-a", "256", shQuote(path)))
+  if (!is.null(hash)) {
+    return(hash)
   }
-  sha256sum_bin <- Sys.which("sha256sum")
-  if (nzchar(sha256sum_bin)) {
-    out <- tryCatch(
-      system2(sha256sum_bin, shQuote(path), stdout = TRUE, stderr = FALSE),
-      error = function(e) character()
-    )
-    if (length(out) >= 1L) {
-      return(tolower(sub("\\s+.*$", "", trimws(out[[1L]]))))
-    }
-  }
-  return(NULL)
+  return(.run_hash_cmd(Sys.which("sha256sum"), shQuote(path)))
 }
 
 .verify_release_sha256 <- function(archive_path, target, expected_sha) {
@@ -193,14 +203,17 @@ if (!is.null(target)) {
   )
   bases <- c(
     if (nzchar(custom_base)) custom_base,
-    default_base,
-    "https://github.com/EpiAware/ComposableRecurrences.jl/releases/latest/download"
+    default_base
   )
   tmp_archive <- tempfile(fileext = paste0(".", ext))
   tmp_unpack <- tempfile("crlib_unpack_")
   dir.create(tmp_unpack, recursive = TRUE, showWarnings = FALSE)
-  old_timeout <- getOption("timeout")
-  options(timeout = max(300L, old_timeout))
+  old_timeout <- getOption("timeout", default = 60L)
+  timeout_val <- suppressWarnings(as.numeric(old_timeout))
+  if (is.null(old_timeout) || length(timeout_val) != 1L || is.na(timeout_val)) {
+    timeout_val <- 60
+  }
+  options(timeout = max(300, timeout_val))
   on.exit({
     options(timeout = old_timeout)
     unlink(c(tmp_archive, tmp_unpack), recursive = TRUE)

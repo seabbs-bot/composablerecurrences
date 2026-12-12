@@ -68,6 +68,7 @@ static void *cr_sym_ptr(cr_dl_t h, const char *name) {
   p = dlsym(h, name);
 #endif
   if (p == NULL) {
+    cr_close_lib(h);
     Rf_error("libcomposablerecurrences is missing symbol '%s'", name);
   }
   return p;
